@@ -117,7 +117,7 @@ Usage is aggregated from local tool logs and presented by **day** (last 30 days 
 - a table of input/output/cache-read/cache-write/total with proportional bars,
 - a **per-model / per-company breakdown** for the selected period (provider + model id resolved to a vendor: Anthropic, OpenAI, Google, xAI, Z.AI, Meta, Mistral, DeepSeek, …).
 
-Sources: Claude Code `~/.claude/projects/**/*.jsonl` (message usage, deduplicated by message id), Codex `~/.codex/sessions/**/*.jsonl` (`token_count` deltas), OpenCode `~/.local/share/opencode/opencode.db` (SQLite via the system `winsqlite3.dll`, with per-session and legacy-storage fallbacks), Gemini CLI `~/.gemini/tmp/**/chats/*.jsonl`. Aider keeps no structured local usage log, so it is not included. Loading is lazy (first visit to the tab); the Dashboard then shows a 30-day summary with the busiest day and top models. Dates are UTC.
+Sources: Claude Code `~/.claude/projects/**/*.jsonl` (message usage, deduplicated by message id), Codex `~/.codex/sessions/**/*.jsonl` (+ `archived_sessions`) (`token_count` deltas), OpenCode `~/.local/share/opencode/opencode.db` (SQLite via the system `winsqlite3.dll`, with per-session and legacy-storage fallbacks), Gemini CLI `~/.gemini/tmp/**/chats/*.jsonl`. Aider keeps no structured local usage log, so it is not included. Loading is lazy (first visit to the tab); the Dashboard then shows a 30-day summary with the busiest day and top models. Dates are UTC.
 
 ### Recent changes (`Recent`)
 

@@ -6,7 +6,7 @@
 //! into memory unless it is small.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -1280,7 +1280,11 @@ pub fn company_for_model(provider: &str, model: &str, tool: &str) -> String {
     } else if !provider.is_empty() && p != "opencode" {
         // Genuine provider id (anthropic/openai/... beyond the cases above);
         // "opencode" is a router, so fall through to model-prefix/tool rules.
-        return provider.to_string();
+        let mut chars = provider.chars();
+        return match chars.next() {
+            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            None => provider.to_string(),
+        };
     } else {
         return match tool {
             "Claude Code" | "Claude Desktop" => "Anthropic".to_string(),
@@ -1499,8 +1503,14 @@ fn collect_files_into(
 }
 
 /// Streams a JSONL file line by line (never loads it whole). Lines over
-/// 2 MiB and unparseable lines are skipped.
-fn for_each_jsonl<F: FnMut(&serde_json::Value)>(path: &Path, mut on_value: F) {
+/// 2 MiB and unparseable lines are skipped. `needles` is a cheap prefilter:
+/// lines containing none of them are never JSON-parsed (big transcripts
+/// become much faster to scan).
+fn for_each_jsonl<F: FnMut(&serde_json::Value)>(
+    path: &Path,
+    needles: &[&str],
+    mut on_value: F,
+) {
     let Ok(file) = fs::File::open(path) else {
         return;
     };
@@ -1512,6 +1522,9 @@ fn for_each_jsonl<F: FnMut(&serde_json::Value)>(path: &Path, mut on_value: F) {
             Ok(0) | Err(_) => break,
             Ok(_) => {
                 if line.len() > 2_000_000 {
+                    continue;
+                }
+                if !needles.is_empty() && !needles.iter().any(|n| line.contains(n)) {
                     continue;
                 }
                 let trimmed = line.trim();
@@ -1541,12 +1554,14 @@ fn scan_claude(report: &mut TokenUsageReport, home: &Path) {
         roots.push(dir.join("projects"));
     }
     // One assistant message can appear in several transcript lines (stream
-    // snapshots / resumed sessions); count each message id once.
-    let mut seen_ids: HashSet<String> = HashSet::new();
+    // snapshots / resumed sessions). Snapshots grow monotonically, so per
+    // message id we keep the largest usage seen and record it once.
+    let mut by_id: HashMap<String, (String, TokenTotals, Option<ModelUsage>)> =
+        HashMap::new();
     for root in dedup_paths(roots) {
         for file in collect_files(&root, &["jsonl"], 3, 2000) {
             report.files_scanned += 1;
-            for_each_jsonl(&file, &mut |value: &serde_json::Value| {
+            for_each_jsonl(&file, &["\"usage\""], &mut |value: &serde_json::Value| {
                 let Some(day) = value
                     .get("timestamp")
                     .and_then(|t| t.as_str())
@@ -1560,11 +1575,6 @@ fn scan_claude(report: &mut TokenUsageReport, home: &Path) {
                 let Some(usage) = message.get("usage") else {
                     return;
                 };
-                if let Some(id) = message.get("id").and_then(|id| id.as_str()) {
-                    if !seen_ids.insert(id.to_string()) {
-                        return;
-                    }
-                }
                 let model = message
                     .get("model")
                     .and_then(|m| m.as_str())
@@ -1573,19 +1583,34 @@ fn scan_claude(report: &mut TokenUsageReport, home: &Path) {
                         provider: "anthropic".to_string(),
                         model: m.to_string(),
                     });
-                report.record_full(
-                    "Claude Code",
-                    day,
-                    TokenTotals {
-                        input: u64_field(usage, "input_tokens"),
-                        output: u64_field(usage, "output_tokens"),
-                        cache_read: u64_field(usage, "cache_read_input_tokens"),
-                        cache_write: u64_field(usage, "cache_creation_input_tokens"),
-                    },
-                    model.as_ref(),
-                );
+                let totals = TokenTotals {
+                    input: u64_field(usage, "input_tokens"),
+                    output: u64_field(usage, "output_tokens"),
+                    cache_read: u64_field(usage, "cache_read_input_tokens"),
+                    cache_write: u64_field(usage, "cache_creation_input_tokens"),
+                };
+                match message.get("id").and_then(|id| id.as_str()) {
+                    Some(id) => {
+                        let entry =
+                            by_id.entry(id.to_string()).or_insert_with(|| {
+                                (day.clone(), totals, model.clone())
+                            });
+                        entry.1.input = entry.1.input.max(totals.input);
+                        entry.1.output = entry.1.output.max(totals.output);
+                        entry.1.cache_read = entry.1.cache_read.max(totals.cache_read);
+                        entry.1.cache_write = entry.1.cache_write.max(totals.cache_write);
+                        if entry.2.is_none() {
+                            entry.2 = model.clone();
+                        }
+                    }
+                    None => report.record_full("Claude Code", day, totals, model.as_ref()),
+                }
             });
         }
+    }
+
+    for (day, totals, model) in by_id.into_values() {
+        report.record_full("Claude Code", day, totals, model.as_ref());
     }
 }
 
@@ -1598,9 +1623,13 @@ fn codex_usage_tuple(usage: &serde_json::Value) -> (u64, u64, u64) {
 }
 
 fn scan_codex(report: &mut TokenUsageReport, home: &Path) {
-    let mut roots = vec![home.join(".codex").join("sessions")];
+    let mut roots = vec![
+        home.join(".codex").join("sessions"),
+        home.join(".codex").join("archived_sessions"),
+    ];
     if let Some(dir) = env_path("CODEX_HOME") {
         roots.push(dir.join("sessions"));
+        roots.push(dir.join("archived_sessions"));
     }
     for root in dedup_paths(roots) {
         for file in collect_files(&root, &["jsonl"], 3, 2000) {
@@ -1610,7 +1639,10 @@ fn scan_codex(report: &mut TokenUsageReport, home: &Path) {
             let mut previous: Option<(u64, u64, u64)> = None;
             // Model from the latest turn_context event in this file.
             let mut current_model: Option<String> = None;
-            for_each_jsonl(&file, &mut |value: &serde_json::Value| {
+            for_each_jsonl(
+                &file,
+                &["\"token_count\"", "\"turn_context\""],
+                &mut |value: &serde_json::Value| {
                 let Some(payload) = value.get("payload") else {
                     return;
                 };
@@ -1676,9 +1708,27 @@ fn scan_gemini(report: &mut TokenUsageReport, home: &Path) {
     let root = home.join(".gemini").join("tmp");
     for file in collect_files(&root, &["jsonl"], 3, 2000) {
         report.files_scanned += 1;
-        for_each_jsonl(&file, &mut |value: &serde_json::Value| {
-            let Some(tokens) = value.get("tokens") else {
-                return;
+        for_each_jsonl(
+            &file,
+            &["\"tokens\"", "\"inputTokens\"", "\"usage\""],
+            &mut |value: &serde_json::Value| {
+            let tokens = value.get("tokens").or_else(|| value.get("usage"));
+            let field = |keys: &[&str]| -> u64 {
+                if let Some(tokens) = tokens {
+                    for key in keys {
+                        let found = u64_field(tokens, key);
+                        if found > 0 {
+                            return found;
+                        }
+                    }
+                }
+                for key in keys {
+                    let found = u64_field(value, key);
+                    if found > 0 {
+                        return found;
+                    }
+                }
+                0
             };
             let Some(day) = value
                 .get("timestamp")
@@ -1700,9 +1750,9 @@ fn scan_gemini(report: &mut TokenUsageReport, home: &Path) {
                 "Gemini CLI",
                 day,
                 TokenTotals {
-                    input: u64_field(tokens, "input"),
-                    output: u64_field(tokens, "output"),
-                    cache_read: u64_field(tokens, "cached"),
+                    input: field(&["input", "inputTokens", "promptTokens"]),
+                    output: field(&["output", "outputTokens", "completionTokens"]),
+                    cache_read: field(&["cached", "cacheRead", "cachedInputTokens"]),
                     cache_write: 0,
                 },
                 model.as_ref(),
@@ -1824,6 +1874,7 @@ fn scan_opencode_db(_report: &mut TokenUsageReport, _db_path: &Path) -> bool {
 #[cfg(windows)]
 mod opencode_sqlite {
     use super::{date_from_epoch_ms, opencode_tokens, ModelUsage, TokenTotals, TokenUsageReport};
+    use std::collections::HashSet;
     use std::ffi::{c_char, c_void, CString};
     use std::path::Path;
 
@@ -2023,11 +2074,13 @@ mod opencode_sqlite {
         report.files_scanned += 1;
 
         // Preferred: per-message tokens (current and older schemas).
+        // Forked sessions can duplicate messages; count each id once.
+        let mut seen_ids: HashSet<String> = HashSet::new();
         for table in ["session_message", "message"] {
             let mut any = false;
-            let sql = format!("SELECT time_created, data FROM {table}");
+            let sql = format!("SELECT time_created, id, data FROM {table}");
             let ok = db.query(&sql, &mut |row| {
-                let Some(text) = row.text(1) else {
+                let Some(text) = row.text(2) else {
                     return;
                 };
                 let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
@@ -2036,6 +2089,11 @@ mod opencode_sqlite {
                 let Some(tokens) = value.get("tokens") else {
                     return;
                 };
+                if let Some(id) = row.text(1) {
+                    if !id.is_empty() && !seen_ids.insert(id) {
+                        return;
+                    }
+                }
                 any = true;
                 let model = value
                     .get("model")
@@ -2843,13 +2901,13 @@ mod tests {
                 "{{\"timestamp\":\"2026-12-12T10:00:00.000Z\",\"message\":{{\"id\":\"msg_1\",\"model\":\"claude-sonnet-4\",\"usage\":{{\"input_tokens\":100,\"output_tokens\":{output},\"cache_read_input_tokens\":50,\"cache_creation_input_tokens\":5}}}}}}"
             )
         };
-        // Same message id twice (stream snapshot): counted once, first wins.
+        // Same message id twice (stream snapshot): counted once, largest wins.
         fs::write(dir.join("s.jsonl"), format!("{}\n{}\n", line(10), line(99))).unwrap();
 
         let report = load_token_usage(&home);
         let day = report.days.get("2026-12-12").copied().unwrap_or_default();
         assert_eq!(day.input, 100);
-        assert_eq!(day.output, 10);
+        assert_eq!(day.output, 99);
         assert_eq!(day.cache_read, 50);
         assert_eq!(day.cache_write, 5);
         assert_eq!(report.tool_totals.get("Claude Code").map(|t| t.input), Some(100));
@@ -2900,11 +2958,33 @@ mod tests {
         )
         .unwrap();
 
+        // Archived sessions count too (last_token_usage, no turn_context).
+        let archived_dir = home.join(".codex/archived_sessions");
+        fs::create_dir_all(&archived_dir).unwrap();
+        let archived_event = serde_json::json!({
+            "timestamp": "2026-12-12T11:00:00Z",
+            "type": "event_msg",
+            "payload": {
+                "type": "token_count",
+                "info": {
+                    "last_token_usage": {"input_tokens": 1000, "cached_input_tokens": 0, "output_tokens": 100},
+                    "total_token_usage": {"input_tokens": 1000, "cached_input_tokens": 0, "output_tokens": 100}
+                }
+            }
+        })
+        .to_string();
+        fs::write(
+            archived_dir.join("rollout-old.jsonl"),
+            format!("{archived_event}\n"),
+        )
+        .unwrap();
+
         let report = load_token_usage(&home);
         let day = report.days.get("2026-12-12").copied().unwrap_or_default();
-        // First event has no predecessor (skipped), second contributes delta.
-        assert_eq!(day.input, 150);
-        assert_eq!(day.output, 20);
+        // First event has no predecessor (skipped), second contributes delta,
+        // archived session contributes its last_token_usage.
+        assert_eq!(day.input, 1150);
+        assert_eq!(day.output, 120);
         assert_eq!(day.cache_read, 40);
         let model_day = report
             .model_days
@@ -3102,6 +3182,39 @@ mod tests {
         assert_eq!(fallback.glyph, '\u{f120}');
         let unknown = icon("Unknown", "", "zzz", "", ProviderIconsMode::Nerd);
         assert_eq!(unknown.glyph, '\u{f06a9}');
+    }
+
+    #[test]
+    fn token_usage_gemini_accepts_usage_and_input_tokens_fields() {
+        let home = temp_home("tokens-gemini");
+        let dir = home.join(".gemini/tmp/proj/chats");
+        fs::create_dir_all(&dir).unwrap();
+        let line = serde_json::json!({
+            "timestamp": "2026-12-12T10:01:00Z",
+            "model": "gemini-2.5-pro",
+            "usage": {"inputTokens": 100, "outputTokens": 40, "cachedInputTokens": 7},
+        })
+        .to_string();
+        fs::write(
+            dir.join("session.jsonl"),
+            format!("{{\"timestamp\":\"2026-12-12T10:00:00Z\",\"message\":\"hi\"}}\n{line}\n"),
+        )
+        .unwrap();
+
+        let report = load_token_usage(&home);
+        let totals = report.tool_totals.get("Gemini CLI").copied().unwrap_or_default();
+        assert_eq!(totals.input, 100);
+        assert_eq!(totals.output, 40);
+        assert_eq!(totals.cache_read, 7);
+        assert_eq!(
+            report
+                .model_info
+                .get("google/gemini-2.5-pro")
+                .map(|info| info.company.as_str()),
+            Some("Google")
+        );
+
+        let _ = fs::remove_dir_all(&home);
     }
 
     #[test]

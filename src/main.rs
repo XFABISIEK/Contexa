@@ -67,8 +67,10 @@ fn run(terminal: &mut Terminal<CrosstermBackend<Stdout>>, app: &mut App) -> io::
         // The welcome screen animates (spinner/border), so it ticks on a
         // short poll; everywhere else the loop stays fully event-driven
         // and blocks in read() until a key arrives.
-        let event = if app.show_welcome {
-            if event::poll(std::time::Duration::from_millis(120)).unwrap_or(false) {
+        let needs_tick = app.show_welcome || app.token_animating();
+        let tick_ms = if app.token_animating() { 50 } else { 120 };
+        let event = if needs_tick {
+            if event::poll(std::time::Duration::from_millis(tick_ms)).unwrap_or(false) {
                 Some(event::read()?)
             } else {
                 None

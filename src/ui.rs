@@ -605,6 +605,8 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     };
     let pal = app.theme.palette();
     let s = app.lang.strings();
+    let factor = app.token_anim_factor();
+    let disp = |value: u64| ((value as f64 * factor).round()) as u64;
 
     let title = match app.token_period {
         TokenPeriod::Day => s.tokens_day_title,
@@ -669,7 +671,7 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
                 Style::default().add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                format!("{} {}", format_count(shown.total()), s.tokens_word),
+                format!("{} {}", format_count(disp(shown.total())), s.tokens_word),
                 Style::default()
                     .fg(pal.accent_tokens)
                     .add_modifier(Modifier::BOLD),
@@ -680,9 +682,9 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
                     tpl(
                         s.tokens_breakdown,
                         &[
-                            format_count_short(shown.input),
-                            format_count_short(shown.output),
-                            format_count_short(shown.cache_read + shown.cache_write),
+                            format_count_short(disp(shown.input)),
+                            format_count_short(disp(shown.output)),
+                            format_count_short(disp(shown.cache_read + shown.cache_write)),
                         ],
                     )
                 ),
@@ -711,6 +713,14 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     // scaled to the busiest day in the window.
     {
         let (grid, start_monday) = app.token_heatmap();
+        // Fit the heatmap to the pane: show only the most recent weeks
+        // that fit (each week is 3 cells wide plus the weekday gutter).
+        let visible_weeks = (((area.width.saturating_sub(2) as usize).saturating_sub(6)) / 3)
+            .min(grid.len())
+            .max(1);
+        let skip_weeks = grid.len() - visible_weeks;
+        let grid: Vec<_> = grid[skip_weeks..].to_vec();
+        let start_monday = start_monday + skip_weeks as i64 * 7;
         let max_day = grid.iter().flatten().map(|t| t.total()).max().unwrap_or(0);
         let level_bg = [
             Color::Rgb(40, 40, 55),
@@ -758,7 +768,9 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
             for week in &grid {
                 spans.push(Span::styled(
                     "  ",
-                    Style::default().bg(level_bg[level_of(week[weekday].total())]),
+                    Style::default().bg(level_bg[level_of(
+                        (week[weekday].total() as f64 * factor).round() as u64,
+                    )]),
                 ));
                 spans.push(Span::raw(" "));
             }
@@ -788,26 +800,34 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         .min(16);
     for row in &rows {
         let total = row.totals.total();
-        let mut bar_len = if max_total > 0 && bar_max > 0 {
-            ((total as u128 * bar_max as u128) / max_total as u128) as usize
+        let disp_total = disp(total);
+        // Square-root scale: token totals span orders of magnitude, so a
+        // linear scale would crush most bars into 1-char ticks.
+        let mut bar_len = if max_total > 0 && bar_max > 0 && disp_total > 0 {
+            ((disp_total as f64 / max_total as f64).sqrt() * bar_max as f64).round() as usize
         } else {
             0
         };
-        if total > 0 && bar_len == 0 {
+        if disp_total > 0 && bar_len == 0 {
             bar_len = 1;
         }
+        let bar_len = bar_len.min(bar_max);
         lines.push(Line::from(vec![
             Span::styled(format!("{:<18}", row.label), Style::default().fg(Color::White)),
-            Span::styled(format!("{:>8}", format_count_short(row.totals.input)), dim),
-            Span::styled(format!("{:>8}", format_count_short(row.totals.output)), dim),
-            Span::styled(format!("{:>9}", format_count_short(row.totals.cache_read)), dim),
-            Span::styled(format!("{:>9}", format_count_short(row.totals.cache_write)), dim),
+            Span::styled(format!("{:>8}", format_count_short(disp(row.totals.input))), dim),
+            Span::styled(format!("{:>8}", format_count_short(disp(row.totals.output))), dim),
+            Span::styled(format!("{:>9}", format_count_short(disp(row.totals.cache_read))), dim),
+            Span::styled(format!("{:>9}", format_count_short(disp(row.totals.cache_write))), dim),
             Span::styled(
-                format!("{:>9}", format_count_short(total)),
+                format!("{:>9}", format_count_short(disp_total)),
                 Style::default().add_modifier(Modifier::BOLD),
             ),
             Span::raw("  "),
             Span::styled("█".repeat(bar_len), Style::default().fg(pal.accent_tokens)),
+            Span::styled(
+                "─".repeat(bar_max.saturating_sub(bar_len)),
+                Style::default().fg(pal.dim),
+            ),
         ]));
     }
     // Per-model / per-company breakdown for the selected period.
@@ -826,14 +846,16 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         let model_max = model_rows.iter().map(|row| row.totals.total()).max().unwrap_or(0);
         for row in model_rows.iter().take(12) {
             let total = row.totals.total();
-            let mut bar_len = if model_max > 0 {
-                ((total as u128 * 16) / model_max as u128) as usize
+            let disp_total = disp(total);
+            let mut bar_len = if model_max > 0 && disp_total > 0 {
+                ((disp_total as f64 / model_max as f64).sqrt() * 16.0).round() as usize
             } else {
                 0
             };
-            if total > 0 && bar_len == 0 {
+            if disp_total > 0 && bar_len == 0 {
                 bar_len = 1;
             }
+            let bar_len = bar_len.min(16);
             let icon = provider_icon_for(
                 &row.company,
                 &row.provider,
@@ -853,21 +875,25 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
                     format!("{:<40}", format!("{} — {}", row.company, row.model)),
                     Style::default().fg(Color::White),
                 ),
-                Span::styled(format!("{:>8}", format_count_short(row.totals.input)), dim),
-                Span::styled(format!("{:>8}", format_count_short(row.totals.output)), dim),
+                Span::styled(format!("{:>8}", format_count_short(disp(row.totals.input))), dim),
+                Span::styled(format!("{:>8}", format_count_short(disp(row.totals.output))), dim),
                 Span::styled(
                     format!(
                         "{:>9}",
-                        format_count_short(row.totals.cache_read + row.totals.cache_write)
+                        format_count_short(disp(row.totals.cache_read + row.totals.cache_write))
                     ),
                     dim,
                 ),
                 Span::styled(
-                    format!("{:>9}", format_count_short(total)),
+                    format!("{:>9}", format_count_short(disp_total)),
                     Style::default().add_modifier(Modifier::BOLD),
                 ),
                 Span::raw("  "),
                 Span::styled("█".repeat(bar_len), Style::default().fg(pal.accent_tokens)),
+                Span::styled(
+                    "─".repeat(16usize.saturating_sub(bar_len)),
+                    Style::default().fg(pal.dim),
+                ),
             ]));
         }
     }
@@ -1913,6 +1939,7 @@ mod tests {
             app.jump_to_section(3);
             app.token_period = TokenPeriod::Month;
             app.refresh_content();
+            app.settle_token_animation();
         }
         fn setup_projects(app: &mut App) {
             setup_common(app);

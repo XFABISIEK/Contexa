@@ -1316,6 +1316,7 @@ pub struct App {
     pub update_available: Option<ReleaseInfo>,
     update_rx: Option<std::sync::mpsc::Receiver<Result<ReleaseInfo, String>>>,
     pending_install: Option<ReleaseInfo>,
+    token_anim_start: Option<std::time::Instant>,
     /// Config pane shows the snapshot diff instead of raw content.
     pub config_diff_view: bool,
     pub config_diff_lines: Vec<Line<'static>>,
@@ -1372,6 +1373,7 @@ impl App {
             update_available: None,
             update_rx: None,
             pending_install: None,
+            token_anim_start: None,
             config_diff_view: false,
             config_diff_lines: Vec::new(),
             anim_tick: 0,
@@ -1635,6 +1637,7 @@ impl App {
         if self.selected_item() == MenuItem::Tokens {
             self.token_period = period;
             self.scroll = 0;
+            self.touch_token_animation();
         }
     }
 
@@ -1642,6 +1645,7 @@ impl App {
         if self.selected_item() == MenuItem::Tokens {
             self.token_period = self.token_period.cycle(delta);
             self.scroll = 0;
+            self.touch_token_animation();
         }
     }
 
@@ -2627,10 +2631,39 @@ impl App {
             .collect()
     }
 
+    fn touch_token_animation(&mut self) {
+        self.token_anim_start = Some(std::time::Instant::now());
+    }
+
+    pub fn token_animating(&self) -> bool {
+        self.token_anim_start
+            .map(|start| start.elapsed() < std::time::Duration::from_millis(750))
+            .unwrap_or(false)
+    }
+
+    /// Finishes the count-up immediately (used by screenshot generation).
+    pub fn settle_token_animation(&mut self) {
+        self.token_anim_start = None;
+    }
+
+    /// Count-up progress (0..=1, ease-out cubic) for token numbers/bars.
+    pub fn token_anim_factor(&self) -> f64 {
+        match self.token_anim_start {
+            None => 1.0,
+            Some(start) => {
+                let x = (start.elapsed().as_millis() as f64 / 700.0).min(1.0);
+                1.0 - (1.0 - x).powi(3)
+            }
+        }
+    }
+
     pub(crate) fn refresh_content(&mut self) {
         let s = self.lang.strings();
         self.clamp_indices();
         self.detail_lines.clear();
+        if self.selected_item() == MenuItem::Tokens && !self.token_animating() {
+            self.touch_token_animation();
+        }
         self.body = match self.selected_item() {
             MenuItem::Dashboard => {
                 self.ensure_token_usage();
@@ -3777,6 +3810,19 @@ mod tests {
         assert!(joined.contains("fn changed"), "missing diff:\n{joined}");
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn token_animation_factor_rises_and_completes() {
+        let mut app = App::new();
+        assert_eq!(app.token_anim_factor(), 1.0);
+        app.token_anim_start = Some(std::time::Instant::now());
+        assert!(app.token_anim_factor() < 0.1);
+        assert!(app.token_animating());
+        app.token_anim_start =
+            Some(std::time::Instant::now() - std::time::Duration::from_secs(5));
+        assert_eq!(app.token_anim_factor(), 1.0);
+        assert!(!app.token_animating());
     }
 
     #[test]
