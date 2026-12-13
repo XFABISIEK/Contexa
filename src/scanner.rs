@@ -31,7 +31,6 @@ impl ConfigEntry {
 #[derive(Debug, Clone)]
 pub struct Brand {
     pub monogram: String,
-    pub glyph: &'static str,
     pub bg: (u8, u8, u8),
     pub fg: (u8, u8, u8),
 }
@@ -54,87 +53,17 @@ fn tool_initials(tool: &str) -> String {
     }
 }
 
-/// How provider icons are chosen: Nerd Font codepoints, the custom
-/// Contexa PUA font (`scripts/build_custom_font.py`), or plain ASCII.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProviderIconsMode {
-    Nerd,
-    CustomFont,
-    Ascii,
-}
-
-impl ProviderIconsMode {
-    pub const ALL: [ProviderIconsMode; 3] = [
-        ProviderIconsMode::Nerd,
-        ProviderIconsMode::CustomFont,
-        ProviderIconsMode::Ascii,
-    ];
-
-    pub fn code(self) -> &'static str {
-        match self {
-            ProviderIconsMode::Nerd => "nerd",
-            ProviderIconsMode::CustomFont => "custom_font",
-            ProviderIconsMode::Ascii => "ascii",
-        }
-    }
-
-    pub fn from_code(code: &str) -> ProviderIconsMode {
-        match code.to_lowercase().as_str() {
-            "custom_font" | "custom" | "pua" => ProviderIconsMode::CustomFont,
-            "ascii" => ProviderIconsMode::Ascii,
-            _ => ProviderIconsMode::Nerd,
-        }
-    }
-
-    pub fn cycle(self, delta: i32) -> ProviderIconsMode {
-        let index = Self::ALL.iter().position(|m| *m == self).unwrap_or(0) as i32;
-        let len = Self::ALL.len() as i32;
-        Self::ALL[(index + delta).rem_euclid(len) as usize]
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            ProviderIconsMode::Nerd => "Nerd Font",
-            ProviderIconsMode::CustomFont => "Custom (PUA)",
-            ProviderIconsMode::Ascii => "ASCII",
-        }
-    }
-}
-
 /// One provider icon: a glyph (Nerd Font / custom PUA / ASCII depending on
 /// mode) plus the vendor's brand colour.
 #[derive(Debug, Clone, Copy)]
 pub struct ProviderIcon {
     pub glyph: char,
-    pub rgb: (u8, u8, u8),
     pub monogram: &'static str,
-    /// 6x4 pixel-art logo (None = transparent), rendered with half blocks
-    /// so it works in any font. `#` in patterns maps to `rgb`.
-    pub pixels: [[Option<(u8, u8, u8)>; 8]; 6],
 }
 
-fn pattern_pixels(
-    rows: &[&str; 6],
-    brand: (u8, u8, u8),
-) -> [[Option<(u8, u8, u8)>; 8]; 6] {
-    let mut pixels = [[None; 8]; 6];
-    for (y, row) in rows.iter().enumerate() {
-        for (x, ch) in row.chars().take(8).enumerate() {
-            pixels[y][x] = match ch {
-                '#' => Some(brand),
-                'W' => Some((255, 255, 255)),
-                'R' => Some((234, 67, 53)),
-                'Y' => Some((251, 188, 4)),
-                'G' => Some((52, 168, 83)),
-                'B' => Some((66, 133, 244)),
-                _ => None,
-            };
-        }
-    }
-    pixels
-}
+// (Pixel-art patterns removed: vendor icons are no longer rendered.)
 
-type IconSpec = (char, char, char, (u8, u8, u8), &'static str, [&'static str; 6]);
+type IconSpec = (char, &'static str);
 
 /// Icon for a model row, resolved from company/provider/model/tool naming
 /// (same heuristics as `company_for_model`).
@@ -143,14 +72,13 @@ pub fn provider_icon_for(
     provider: &str,
     model: &str,
     tool: &str,
-    mode: ProviderIconsMode,
 ) -> ProviderIcon {
     let p = provider.to_lowercase();
     let m = model.to_lowercase();
     // (ascii, nerd, custom-PUA, brand rgb, monogram, 8x6 pixel pattern)
-    let (ascii, nerd, custom, rgb, monogram, pattern): IconSpec =
+    let (glyph, monogram): IconSpec =
         if p.contains("anthropic") || company == "Anthropic" || m.starts_with("claude") {
-        ('A', '\u{f06a9}', '\u{e001}', (217, 119, 87), "An", ["#..##..#", ".######.", "...##...", "...##...", ".######.", "#..##..#"])
+        ('\u{f06a9}', "An")
     } else if p.contains("openai")
         || company == "OpenAI"
         || m.starts_with("gpt")
@@ -159,72 +87,60 @@ pub fn provider_icon_for(
         || m.starts_with("o4")
         || m.contains("codex")
     {
-        ('O', '\u{f0618}', '\u{f0618}', (16, 163, 127), "OA", [".######.", "##....##", "#..##..#", "#..##..#", "##....##", ".######."])
+        ('\u{f0618}', "OA")
     } else if p.contains("google") || company == "Google" || m.starts_with("gemini") {
-        ('G', '\u{f1a0}', '\u{f1a0}', (66, 133, 244), "Go", [".RRRRRR.", "R......G", "Y......G", "Y..BBBBB", "Y......G", ".YYYYBB."])
+        ('\u{f1a0}', "Go")
     } else if p.contains("meta") || company == "Meta" || m.contains("llama") {
-        ('M', '\u{f0365}', '\u{f0365}', (24, 119, 242), "Me", ["##....##", "#..##..#", ".#.##.#.", ".#.##.#.", "#..##..#", "##....##"])
+        ('\u{f0365}', "Me")
     } else if p.contains("deepseek") || company == "DeepSeek" || m.contains("deepseek") {
-        ('D', '\u{f06a9}', '\u{e002}', (77, 107, 254), "DS", ["....#...", "...###..", "..#####.", ".#######", ".#######", "..#####."])
+        ('\u{f06a9}', "DS")
     } else if p.contains("xai") || company == "xAI" || m.starts_with("grok") {
-        ('X', '\u{f06a9}', '\u{e003}', (255, 255, 255), "xA", ["#......#", ".#....#.", "..#..#..", "..#..#..", ".#....#.", "#......#"])
+        ('\u{f06a9}', "xA")
     } else if p.contains("z.ai")
         || p.contains("zhipu")
         || company == "Z.AI"
         || m.starts_with("glm")
     {
-        ('Z', '\u{f06a9}', '\u{e004}', (124, 58, 237), "ZA", ["########", "......#.", ".....#..", "....#...", "...#....", "########"])
+        ('\u{f06a9}', "ZA")
     } else if p.contains("openrouter") || m.contains("openrouter") {
-        ('R', '\u{f06f3}', '\u{e006}', (168, 85, 247), "OR", [".##..##.", "..####..", "...##...", "..####..", ".##..##.", "...##..."])
+        ('\u{f06f3}', "OR")
     } else if p.contains("opencode") || company == "OpenCode" || tool == "OpenCode" {
-        ('>', '\u{f120}', '\u{e005}', (96, 165, 250), "Op", [".##..##.", ".#....#.", ".######.", ".######.", ".#....#.", ".##..##."])
+        ('\u{f120}', "Op")
     } else if company == "MiniMax" || m.contains("minimax") {
-        ('M', '\u{f06a9}', '\u{f06a9}', (249, 115, 22), "MM", ["#......#", "##....##", "#.####.#", "#......#", "#......#", "#......#"])
+        ('\u{f06a9}', "MM")
     } else if company == "Moonshot AI" || m.starts_with("kimi") {
-        ('K', '\u{f06a9}', '\u{f06a9}', (229, 229, 228), "KM", ["...###..", "..#...#.", ".#......", ".#......", ".#...#..", "...###.."])
+        ('\u{f06a9}', "KM")
     } else if company == "Alibaba" || m.starts_with("qwen") {
-        ('Q', '\u{f06a9}', '\u{f06a9}', (255, 106, 0), "Qw", ["...##...", "..#..#..", ".#....#.", "#######.", "#......#", "#......#"])
+        ('\u{f06a9}', "Qw")
     } else {
-        ('*', '\u{f06a9}', '\u{f06a9}', (148, 163, 184), "AI", ["...##...", "..####..", ".######.", ".######.", "..####..", "...##..."])
+        ('\u{f06a9}', "AI")
     };
-    let glyph = match mode {
-        ProviderIconsMode::Nerd => nerd,
-        ProviderIconsMode::CustomFont => custom,
-        ProviderIconsMode::Ascii => ascii,
-    };
-    ProviderIcon {
-        glyph,
-        rgb,
-        monogram,
-        pixels: pattern_pixels(&pattern, rgb),
-    }
+    ProviderIcon { glyph, monogram }
 }
 
 pub fn brand_for_tool(tool: &str) -> Brand {
-    let (monogram, glyph, bg, fg) =
+    let (monogram, bg, fg) =
         if tool.starts_with("Claude") {
-            ("Cl", "✳", (217, 119, 87), (255, 255, 255)) // Anthropic / Claude coral
+            ("Cl", (217, 119, 87), (255, 255, 255)) // Anthropic / Claude coral
         } else if tool.contains("Antigravity") {
-            ("An", "✧", (66, 133, 244), (255, 255, 255)) // Google blue
+            ("An", (66, 133, 244), (255, 255, 255)) // Google blue
         } else if tool.contains("Gemini") {
-            ("Ge", "✦", (66, 133, 244), (255, 255, 255)) // Google blue
+            ("Ge", (66, 133, 244), (255, 255, 255)) // Google blue
         } else if tool.starts_with("Codex") {
-            ("Cx", "⬢", (245, 245, 245), (17, 17, 17)) // OpenAI monochrome
+            ("Cx", (245, 245, 245), (17, 17, 17)) // OpenAI monochrome
         } else if tool.contains("OpenCode") {
-            ("Op", "▢", (82, 82, 91), (255, 255, 255)) // OpenCode zinc
+            ("Op", (82, 82, 91), (255, 255, 255)) // OpenCode zinc
         } else if tool.starts_with("Aider") {
-            ("Ai", "▲", (22, 163, 74), (255, 255, 255)) // Aider green
+            ("Ai", (22, 163, 74), (255, 255, 255)) // Aider green
         } else {
             return Brand {
                 monogram: tool_initials(tool),
-                glyph: "◆",
                 bg: (71, 85, 105),
                 fg: (255, 255, 255),
             };
         };
     Brand {
         monogram: monogram.to_string(),
-        glyph,
         bg,
         fg,
     }
@@ -3369,38 +3285,19 @@ mod tests {
     }
 
     #[test]
-    fn provider_icons_resolve_by_mode() {
-        let icon = |company: &str, provider: &str, model: &str, tool: &str, mode: ProviderIconsMode| {
-            provider_icon_for(company, provider, model, tool, mode)
-        };
-        // Anthropic: custom PUA in custom mode, chip in nerd mode, 'A' ascii.
-        assert_eq!(
-            icon("Anthropic", "anthropic", "claude-sonnet-4", "Claude Code", ProviderIconsMode::CustomFont).glyph,
-            '\u{e001}'
-        );
-        assert_eq!(
-            icon("Anthropic", "anthropic", "claude-sonnet-4", "Claude Code", ProviderIconsMode::Ascii).glyph,
-            'A'
-        );
-        // OpenAI brand colour regardless of mode.
-        let openai = icon("OpenAI", "openai", "gpt-5", "Codex CLI", ProviderIconsMode::Nerd);
-        assert_eq!(openai.glyph, '\u{f0618}');
-        assert_eq!(openai.rgb, (16, 163, 127));
-        // Router provider with an unknown model falls back to the chip.
-        let fallback = icon("OpenCode", "opencode", "mystery-model", "OpenCode", ProviderIconsMode::Nerd);
-        assert_eq!(fallback.glyph, '\u{f120}');
-        let unknown = icon("Unknown", "", "zzz", "", ProviderIconsMode::Nerd);
-        assert_eq!(unknown.glyph, '\u{f06a9}');
-        // Pixel maps: anthropic burst starts with a brand pixel at (0,0).
-        let anthropic = icon(
-            "Anthropic",
-            "anthropic",
-            "claude-sonnet-4",
-            "Claude Code",
-            ProviderIconsMode::CustomFont,
-        );
-        assert_eq!(anthropic.pixels[0][0], Some((217, 119, 87)));
+    fn provider_icons_resolve_by_company() {
+        let anthropic =
+            provider_icon_for("Anthropic", "anthropic", "claude-sonnet-4", "Claude Code");
+        assert_eq!(anthropic.glyph, '\u{f06a9}');
         assert_eq!(anthropic.monogram, "An");
+        let openai = provider_icon_for("OpenAI", "openai", "gpt-5", "Codex CLI");
+        assert_eq!(openai.glyph, '\u{f0618}');
+        assert_eq!(openai.monogram, "OA");
+        let opencode = provider_icon_for("OpenCode", "opencode", "mystery-model", "OpenCode");
+        assert_eq!(opencode.glyph, '\u{f120}');
+        let unknown = provider_icon_for("Unknown", "", "zzz", "");
+        assert_eq!(unknown.glyph, '\u{f06a9}');
+        assert_eq!(unknown.monogram, "AI");
     }
 
     #[test]

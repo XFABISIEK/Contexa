@@ -711,7 +711,7 @@ fn execute_cli(command: CliCommand) -> i32 {
                     "company": model.company,
                     "tool": model.tool,
                     "provider": model.provider,
-                    "icon": crate::scanner::provider_icon_for(&model.company, &model.provider, &model.model, &model.tool, app.provider_icons).glyph.to_string(),
+                    "icon": crate::scanner::provider_icon_for(&model.company, &model.provider, &model.model, &model.tool).glyph.to_string(),
                     "input": model.totals.input,
                     "output": model.totals.output,
                     "cache_read": model.totals.cache_read,

@@ -16,7 +16,7 @@ use crate::scanner::{
     skill_category_names, snapshot_path_for, snapshots_dir,
     create_skill_file, provider_icon_for, slugify_skill_name, templates_in_category,
     ProjectSummary,
-    ProviderIconsMode, ProjectsState, RecentFile, ScanResult, SkillEntry,
+    ProjectsState, RecentFile, ScanResult, SkillEntry,
     SkillState, TokenTotals, TokenUsageReport, TreeEntry,
 };
 use crate::updater::ReleaseInfo;
@@ -564,7 +564,6 @@ pub struct Strings {
     pub month_abbr: [&'static str; 12],
     pub settings_welcome: &'static str,
     pub settings_autoupdate: &'static str,
-    pub settings_provider_icons: &'static str,
     pub input_create_skill: &'static str,
     pub settings_hint: &'static str,
     pub menu_recent: &'static str,
@@ -696,7 +695,6 @@ const STRINGS_EN: Strings = Strings {
     month_abbr: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
     settings_welcome: "Show welcome screen again",
     settings_autoupdate: "Auto-update",
-    settings_provider_icons: "Provider icons",
     input_create_skill: "New skill name: ",
     settings_hint: "↑↓ select · ←/→ change · Enter open welcome screen",
     menu_recent: "Recent",
@@ -828,7 +826,6 @@ const STRINGS_PL: Strings = Strings {
     month_abbr: ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"],
     settings_welcome: "Pokaż ekran powitalny ponownie",
     settings_autoupdate: "Auto-aktualizacje",
-    settings_provider_icons: "Ikony dostawców",
     input_create_skill: "Nazwa nowego skilla: ",
     settings_hint: "↑↓ wybór · ←/→ zmień · Enter otwórz ekran powitalny",
     menu_recent: "Ostatnie",
@@ -960,7 +957,6 @@ const STRINGS_ES: Strings = Strings {
     month_abbr: ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"],
     settings_welcome: "Mostrar pantalla de bienvenida otra vez",
     settings_autoupdate: "Actualización automática",
-    settings_provider_icons: "Iconos de proveedores",
     input_create_skill: "Nombre de la nueva habilidad: ",
     settings_hint: "↑↓ elegir · ←/→ cambiar · Enter abrir bienvenida",
     menu_recent: "Recientes",
@@ -1092,7 +1088,6 @@ const STRINGS_DE: Strings = Strings {
     month_abbr: ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"],
     settings_welcome: "Willkommensbildschirm erneut zeigen",
     settings_autoupdate: "Auto-Update",
-    settings_provider_icons: "Anbieter-Symbole",
     input_create_skill: "Name des neuen Skills: ",
     settings_hint: "↑↓ wählen · ←/→ ändern · Enter Willkommensbildschirm öffnen",
     menu_recent: "Zuletzt",
@@ -1225,7 +1220,6 @@ const STRINGS_FR: Strings = Strings {
     month_abbr: ["jan", "fév", "mar", "avr", "mai", "jun", "jui", "aoû", "sep", "oct", "nov", "déc"],
     settings_welcome: "Réafficher l’écran de bienvenue",
     settings_autoupdate: "Mise à jour automatique",
-    settings_provider_icons: "Icônes des fournisseurs",
     input_create_skill: "Nom du nouveau skill : ",
     settings_hint: "↑↓ choisir · ←/→ changer · Entrée ouvrir l’accueil",
     menu_recent: "Récents",
@@ -1312,7 +1306,6 @@ pub struct App {
     pub welcome_theme_index: usize,
     pub settings_index: usize,
     pub auto_update: bool,
-    pub provider_icons: ProviderIconsMode,
     pub update_available: Option<ReleaseInfo>,
     update_rx: Option<std::sync::mpsc::Receiver<Result<ReleaseInfo, String>>>,
     pending_install: Option<ReleaseInfo>,
@@ -1338,7 +1331,7 @@ impl App {
         apply_skill_state(&mut scan.skills, &skill_state);
         let projects_state = load_projects_state();
         apply_projects_state(&mut scan, &projects_state);
-        let (lang, theme, first_run, auto_update, provider_icons) = load_settings();
+        let (lang, theme, first_run, auto_update) = load_settings();
         let mut app = Self {
             scan,
             menu_items: Vec::new(),
@@ -1373,7 +1366,6 @@ impl App {
             welcome_theme_index: theme.index(),
             settings_index: 0,
             auto_update,
-            provider_icons,
             update_available: None,
             update_rx: None,
             pending_install: None,
@@ -1552,7 +1544,7 @@ impl App {
                     self.refresh_content();
                 }
                 MenuItem::Settings => {
-                    self.settings_index = step_index(self.settings_index, delta, 6);
+                    self.settings_index = step_index(self.settings_index, delta, 5);
                 }
                 _ => {
                     self.scroll = step_scroll(self.scroll, delta);
@@ -2196,7 +2188,6 @@ impl App {
             lang: self.lang.code().to_string(),
             theme: self.theme.code().to_string(),
             auto_update: self.auto_update,
-            provider_icons: self.provider_icons.code().to_string(),
         };
         if let Ok(text) = serde_json::to_string_pretty(&file) {
             let _ = std::fs::write(&path, text);
@@ -2264,10 +2255,6 @@ impl App {
                 if self.auto_update {
                     self.begin_update_check();
                 }
-            }
-            5 => {
-                self.provider_icons = self.provider_icons.cycle(delta);
-                self.save_settings();
             }
             _ => {}
         }
@@ -2973,13 +2960,7 @@ impl App {
                                     ),
                                     None => (key.as_str(), "Unknown", "", ""),
                                 };
-                            let icon = provider_icon_for(
-                                company,
-                                provider,
-                                model,
-                                tool,
-                                self.provider_icons,
-                            );
+                            let icon = provider_icon_for(company, provider, model, tool);
                             out.push_str(&format!(
                                 "    [{}] {model} ({company}) — {}\n",
                                 icon.monogram,
@@ -3266,18 +3247,12 @@ fn default_true() -> bool {
     true
 }
 
-fn default_provider_icons() -> String {
-    "nerd".to_string()
-}
-
 #[derive(serde::Serialize, serde::Deserialize)]
 struct SettingsFile {
     lang: String,
     theme: String,
     #[serde(default = "default_true")]
     auto_update: bool,
-    #[serde(default = "default_provider_icons")]
-    provider_icons: String,
 }
 
 fn settings_path() -> PathBuf {
@@ -3287,7 +3262,7 @@ fn settings_path() -> PathBuf {
     }
 }
 
-fn load_settings() -> (Lang, Theme, bool, bool, ProviderIconsMode) {
+fn load_settings() -> (Lang, Theme, bool, bool) {
     match std::fs::read_to_string(settings_path()) {
         Ok(text) => match serde_json::from_str::<SettingsFile>(&text) {
             Ok(file) => (
@@ -3295,11 +3270,10 @@ fn load_settings() -> (Lang, Theme, bool, bool, ProviderIconsMode) {
                 Theme::from_code(&file.theme),
                 false,
                 file.auto_update,
-                ProviderIconsMode::from_code(&file.provider_icons),
             ),
-            Err(_) => (Lang::En, Theme::Midnight, false, true, ProviderIconsMode::Nerd),
+            Err(_) => (Lang::En, Theme::Midnight, false, true),
         },
-        Err(_) => (Lang::En, Theme::Midnight, true, true, ProviderIconsMode::Nerd),
+        Err(_) => (Lang::En, Theme::Midnight, true, true),
     }
 }
 

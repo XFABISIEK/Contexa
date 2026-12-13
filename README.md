@@ -126,7 +126,7 @@ Files modified in the last 30 days across all detected projects (bounded walk, a
 
 ### Settings (`Settings`)
 
-Interface language, colour theme, reopening the welcome screen, **custom UI texts** (per-language override file `<config_dir>/contexa/texts/<lang>.json` editable via this row — e.g. `menu_dashboard`, `welcome_title`, `footer_quit`; missing keys fall back to built-ins, changes apply immediately) the **auto-update** toggle, and the **provider-icon mode** (`nerd` / `custom_font` / `ascii` — Nerd Font glyphs, custom PUA glyphs from the font built by `scripts/build_custom_font.py` out of `assets/icons/*.svg`, or plain ASCII letters). Everything persists in `%APPDATA%\contexa\settings.json`.
+Interface language, colour theme, reopening the welcome screen, **custom UI texts** (per-language override file `<config_dir>/contexa/texts/<lang>.json` editable via this row — e.g. `menu_dashboard`, `welcome_title`, `footer_quit`; missing keys fall back to built-ins, changes apply immediately) the **auto-update** toggle. Everything persists in `%APPDATA%\contexa\settings.json`.
 
 ## Controls
 
