@@ -1,0 +1,22 @@
+[package]
+name = "contexa"
+version = "0.1.0"
+edition = "2021"
+description = "Fast terminal command centre for local AI tools: skills, projects, memory, rules and configs"
+license = "MIT"
+
+[dependencies]
+ratatui = "0.29"
+crossterm = "0.28"
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
