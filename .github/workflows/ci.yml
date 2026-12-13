@@ -9,11 +9,19 @@ jobs:
   test:
     runs-on: windows-latest
     steps:
-      # This repo uses SHA-256 object format; checkout must fetch by ref
-      # name, not by the full SHA-256 hash (the server cannot resolve it).
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref_name }}
+      # This repo uses SHA-256 object format, which actions/checkout
+      # cannot initialise (client sha1 vs server sha256). A plain clone
+      # negotiates the object format with the server instead.
+      - name: Clone repository (SHA-256 object format)
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git clone --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" .
+            git fetch --depth 1 origin "refs/pull/${{ github.event.pull_request.number }}/head"
+            git checkout FETCH_HEAD
+          else
+            git clone --depth 1 --branch "${{ github.ref_name }}" "${{ github.server_url }}/${{ github.repository }}.git" .
+          fi
       - uses: dtolnay/rust-toolchain@stable
       - name: Run tests
         run: cargo test --release

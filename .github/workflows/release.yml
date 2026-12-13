@@ -11,11 +11,13 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      # This repo uses SHA-256 object format; checkout must fetch by ref
-      # name, not by the full SHA-256 hash (the server cannot resolve it).
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref_name }}
+      # This repo uses SHA-256 object format, which actions/checkout
+      # cannot initialise (client sha1 vs server sha256). A plain clone
+      # negotiates the object format with the server instead.
+      - name: Clone repository (SHA-256 object format)
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "${{ github.ref_name }}" "${{ github.server_url }}/${{ github.repository }}.git" .
       - uses: dtolnay/rust-toolchain@stable
       - name: Run tests
         run: cargo test --release
