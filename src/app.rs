@@ -1319,6 +1319,9 @@ pub struct App {
     token_anim_start: Option<std::time::Instant>,
     /// Config pane shows the snapshot diff instead of raw content.
     pub config_diff_view: bool,
+    /// Editor-style horizontal scrolling instead of wrapping.
+    pub config_wrap: bool,
+    pub config_hscroll: usize,
     pub config_diff_lines: Vec<Line<'static>>,
     /// Animation frame counter (welcome spinner), advanced by the event
     /// loop's timed ticks while the welcome screen is visible.
@@ -1376,6 +1379,8 @@ impl App {
             pending_install: None,
             token_anim_start: None,
             config_diff_view: false,
+            config_wrap: false,
+            config_hscroll: 0,
             config_diff_lines: Vec::new(),
             anim_tick: 0,
             recent_files: None,
@@ -1626,7 +1631,13 @@ impl App {
     /// Loads local token usage on first use (keeps startup fast).
     pub fn ensure_token_usage(&mut self) {
         if self.token_usage.is_none() {
-            self.token_usage = Some(load_token_usage(&self.home));
+            let roots: Vec<PathBuf> = self
+                .scan
+                .projects
+                .iter()
+                .map(|project| project.path.clone())
+                .collect();
+            self.token_usage = Some(load_token_usage(&self.home, &roots));
         }
     }
 
@@ -2278,6 +2289,13 @@ impl App {
         match self.selected_item() {
             MenuItem::Tokens => self.cycle_token_period(delta),
             MenuItem::Settings => self.cycle_setting(delta),
+            MenuItem::Config(_) => {
+                if delta > 0 {
+                    self.config_hscroll = self.config_hscroll.saturating_add(4);
+                } else {
+                    self.config_hscroll = self.config_hscroll.saturating_sub(4);
+                }
+            }
             _ => {}
         }
     }
@@ -2514,6 +2532,21 @@ impl App {
 
     /// `d` key: in Configs toggles the snapshot diff, in Tokens jumps to
     /// the day period.
+    /// `w` key: in Tokens jumps to the week period, in Configs toggles
+    /// between wrapped and horizontally-scrolled (editor) rendering.
+    pub fn press_w(&mut self) {
+        match self.selected_item() {
+            MenuItem::Tokens => self.set_token_period(TokenPeriod::Week),
+            MenuItem::Config(_) => {
+                self.config_wrap = !self.config_wrap;
+                if self.config_wrap {
+                    self.config_hscroll = 0;
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub fn press_d(&mut self) {
         match self.selected_item() {
             MenuItem::Config(_) => {
@@ -2673,6 +2706,7 @@ impl App {
             }
             MenuItem::Config(index) => match self.scan.configs.get(index) {
                 Some(config) => {
+                    self.config_hscroll = 0;
                     let content = read_config(&config.path);
                     let snap_path = snapshot_path_for(&config.path, &snapshots_dir());
                     if load_snapshot(&snap_path).is_none() {
@@ -2947,8 +2981,8 @@ impl App {
                                 self.provider_icons,
                             );
                             out.push_str(&format!(
-                                "    {} {model} ({company}) — {}\n",
-                                icon.glyph,
+                                "    [{}] {model} ({company}) — {}\n",
+                                icon.monogram,
                                 format_count(totals.total())
                             ));
                         }

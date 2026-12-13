@@ -210,7 +210,7 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Left => app.cycle_right(-1),
         KeyCode::Right => app.cycle_right(1),
         KeyCode::Char('d') => app.press_d(),
-        KeyCode::Char('w') => app.set_token_period(TokenPeriod::Week),
+        KeyCode::Char('w') => app.press_w(),
         KeyCode::Char('m') => app.set_token_period(TokenPeriod::Month),
         KeyCode::Char('?') => {
             app.show_help = true;

@@ -395,7 +395,17 @@ fn draw_config_pane(
             )
         };
     let width = area.width.saturating_sub(2) as usize;
-    let display = wrap_with_gutter(&logical, width, numbered, pal);
+    let display = wrap_with_gutter(
+        &logical,
+        width,
+        numbered,
+        pal,
+        if app.config_wrap {
+            None
+        } else {
+            Some(app.config_hscroll)
+        },
+    );
     frame.render_widget(
         Paragraph::new(Text::from(display))
             .block(block)
@@ -413,6 +423,7 @@ fn wrap_with_gutter(
     width: usize,
     numbered: bool,
     pal: ThemePalette,
+    hscroll: Option<usize>,
 ) -> Vec<Line<'static>> {
     if width == 0 {
         return Vec::new();
@@ -423,6 +434,28 @@ fn wrap_with_gutter(
         0
     };
     let indent_w = if numbered { gutter_w } else { 11 };
+    let group_spans = |slice: &[(char, Style)]| -> Vec<Span<'static>> {
+        let mut spans: Vec<Span<'static>> = Vec::new();
+        let mut current: Option<(Style, String)> = None;
+        for (ch, style) in slice {
+            match &mut current {
+                Some((current_style, text)) if *current_style == *style => {
+                    text.push(*ch);
+                }
+                _ => {
+                    if let Some((old_style, text)) = current.take() {
+                        spans.push(Span::styled(text, old_style));
+                    }
+                    current = Some((*style, ch.to_string()));
+                }
+            }
+        }
+        if let Some((style, text)) = current {
+            spans.push(Span::styled(text, style));
+        }
+        spans
+    };
+
     let mut out: Vec<Line<'static>> = Vec::new();
     for (index, line) in lines.iter().enumerate() {
         // Flatten spans into (char, style) so wrapping can split anywhere.
@@ -442,6 +475,28 @@ fn wrap_with_gutter(
                 gutter,
                 Style::default().fg(pal.dim),
             )));
+            continue;
+        }
+        if let Some(off) = hscroll {
+            // Editor mode: one display line per logical line, sliced from
+            // the horizontal offset (Left/Right arrows move it).
+            let avail = if numbered {
+                width.saturating_sub(gutter_w).max(1)
+            } else {
+                width.max(1)
+            };
+            let mut spans: Vec<Span<'static>> = Vec::new();
+            if numbered {
+                spans.push(Span::styled(
+                    format!("{:>width$} ", index + 1, width = gutter_w - 1),
+                    Style::default().fg(pal.dim),
+                ));
+            }
+            if off < chars.len() {
+                let end = (off + avail).min(chars.len());
+                spans.extend(group_spans(&chars[off..end]));
+            }
+            out.push(Line::from(spans));
             continue;
         }
         let mut start = 0usize;
@@ -476,23 +531,7 @@ fn wrap_with_gutter(
                     Style::default().fg(pal.dim),
                 ));
             }
-            let mut current: Option<(Style, String)> = None;
-            for (ch, style) in &chars[start..start + take] {
-                match &mut current {
-                    Some((current_style, text)) if *current_style == *style => {
-                        text.push(*ch);
-                    }
-                    _ => {
-                        if let Some((old_style, text)) = current.take() {
-                            spans.push(Span::styled(text, old_style));
-                        }
-                        current = Some((*style, ch.to_string()));
-                    }
-                }
-            }
-            if let Some((style, text)) = current {
-                spans.push(Span::styled(text, style));
-            }
+            spans.extend(group_spans(&chars[start..start + take]));
             out.push(Line::from(spans));
             start += take;
             first = false;
@@ -640,9 +679,51 @@ fn chip_text_color(rgb: (u8, u8, u8)) -> Color {
     }
 }
 
+/// Renders a 6x4 pixel-art provider logo as two rows of half-block cells
+/// (top row spans, bottom row spans), so it works in any terminal font.
+fn icon_pixel_lines(
+    icon: &crate::scanner::ProviderIcon,
+    pal: ThemePalette,
+) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
+    let cell = |top: Option<(u8, u8, u8)>, bottom: Option<(u8, u8, u8)>| -> Span<'static> {
+        match (top, bottom) {
+            (None, None) => Span::styled(" ", Style::default().bg(pal.panel)),
+            (Some(c), None) => Span::styled(
+                "▀",
+                Style::default()
+                    .fg(Color::Rgb(c.0, c.1, c.2))
+                    .bg(pal.panel),
+            ),
+            (None, Some(c)) => Span::styled(
+                "▄",
+                Style::default()
+                    .fg(Color::Rgb(c.0, c.1, c.2))
+                    .bg(pal.panel),
+            ),
+            (Some(a), Some(b)) if a == b => Span::styled(
+                "█",
+                Style::default()
+                    .fg(Color::Rgb(a.0, a.1, a.2))
+                    .bg(pal.panel),
+            ),
+            (Some(a), Some(b)) => Span::styled(
+                "▀",
+                Style::default()
+                    .fg(Color::Rgb(a.0, a.1, a.2))
+                    .bg(Color::Rgb(b.0, b.1, b.2)),
+            ),
+        }
+    };
+    let row = |y: usize| -> Vec<Span<'static>> {
+        (0..6).map(|x| cell(icon.pixels[y][x], icon.pixels[y + 1][x])).collect()
+    };
+    (row(0), row(2))
+}
+
 fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     use crate::scanner::{
-        civil_from_days, format_count, format_count_short, provider_icon_for, TokenTotals,
+        civil_from_days, format_count, format_count_short, provider_icon_for, ProviderIconsMode,
+        TokenTotals,
     };
     let pal = app.theme.palette();
     let s = app.lang.strings();
@@ -904,39 +985,84 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
                 &row.tool,
                 app.provider_icons,
             );
-            lines.push(Line::from(vec![
-                Span::styled(
-                    format!(" {} ", icon.glyph),
+            if app.provider_icons == ProviderIconsMode::Nerd {
+                // Pixel-art logo (works in any font): name on the first
+                // line, numbers + bar on the second.
+                let (icon_top, icon_bottom) = icon_pixel_lines(&icon, pal);
+                let mut top_spans = icon_top;
+                top_spans.push(Span::raw("  "));
+                top_spans.push(Span::styled(
+                    format!("{} — {}", row.company, row.model),
                     Style::default()
-                        .bg(Color::Rgb(icon.rgb.0, icon.rgb.1, icon.rgb.2))
-                        .fg(chip_text_color(icon.rgb))
+                        .fg(Color::White)
                         .add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("  "),
-                Span::styled(
-                    format!("{:<40}", format!("{} — {}", row.company, row.model)),
-                    Style::default().fg(Color::White),
-                ),
-                Span::styled(format!("{:>8}", format_count_short(disp(row.totals.input))), dim),
-                Span::styled(format!("{:>8}", format_count_short(disp(row.totals.output))), dim),
-                Span::styled(
-                    format!(
-                        "{:>9}",
-                        format_count_short(disp(row.totals.cache_read + row.totals.cache_write))
+                ));
+                lines.push(Line::from(top_spans));
+
+                let mut bottom_spans = icon_bottom;
+                bottom_spans.push(Span::raw("  "));
+                bottom_spans.push(Span::styled(
+                    tpl(
+                        s.tokens_breakdown,
+                        &[
+                            format_count_short(disp(row.totals.input)),
+                            format_count_short(disp(row.totals.output)),
+                            format_count_short(disp(
+                                row.totals.cache_read + row.totals.cache_write,
+                            )),
+                        ],
                     ),
                     dim,
-                ),
-                Span::styled(
-                    format!("{:>9}", format_count_short(disp_total)),
+                ));
+                bottom_spans.push(Span::styled(
+                    format!("  {} {}", format_count_short(disp_total), s.tokens_word),
                     Style::default().add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("  "),
-                Span::styled("█".repeat(bar_len), Style::default().fg(pal.accent_tokens)),
-                Span::styled(
+                ));
+                bottom_spans.push(Span::raw("  "));
+                bottom_spans.push(Span::styled(
+                    "█".repeat(bar_len),
+                    Style::default().fg(pal.accent_tokens),
+                ));
+                bottom_spans.push(Span::styled(
                     "─".repeat(16usize.saturating_sub(bar_len)),
                     Style::default().fg(pal.dim),
-                ),
-            ]));
+                ));
+                lines.push(Line::from(bottom_spans));
+            } else {
+                lines.push(Line::from(vec![
+                    Span::styled(
+                        format!(" {} ", icon.glyph),
+                        Style::default()
+                            .bg(Color::Rgb(icon.rgb.0, icon.rgb.1, icon.rgb.2))
+                            .fg(chip_text_color(icon.rgb))
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::raw("  "),
+                    Span::styled(
+                        format!("{:<40}", format!("{} — {}", row.company, row.model)),
+                        Style::default().fg(Color::White),
+                    ),
+                    Span::styled(format!("{:>8}", format_count_short(disp(row.totals.input))), dim),
+                    Span::styled(format!("{:>8}", format_count_short(disp(row.totals.output))), dim),
+                    Span::styled(
+                        format!(
+                            "{:>9}",
+                            format_count_short(disp(row.totals.cache_read + row.totals.cache_write))
+                        ),
+                        dim,
+                    ),
+                    Span::styled(
+                        format!("{:>9}", format_count_short(disp_total)),
+                        Style::default().add_modifier(Modifier::BOLD),
+                    ),
+                    Span::raw("  "),
+                    Span::styled("█".repeat(bar_len), Style::default().fg(pal.accent_tokens)),
+                    Span::styled(
+                        "─".repeat(16usize.saturating_sub(bar_len)),
+                        Style::default().fg(pal.dim),
+                    ),
+                ]));
+            }
         }
     }
     lines.push(Line::raw(""));
@@ -2071,5 +2197,43 @@ mod tests {
             )
             .unwrap();
         }
+    }
+
+    #[test]
+    fn renders_config_horizontal_scroll_when_wrap_off() {
+        let base =
+            std::env::temp_dir().join(format!("contexa-ui-hscroll-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let file = base.join("settings.json");
+        std::fs::write(
+            &file,
+            "{\"data\":\"abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ\"}",
+        )
+        .unwrap();
+
+        let mut app = App::new();
+        app.lang = Lang::En;
+        app.scan.configs = vec![ConfigEntry {
+            tool: "Claude Code".to_string(),
+            path: file.clone(),
+            local: false,
+        }];
+        app.menu_items = vec![MenuItem::Config(0)];
+        app.selected = 0;
+        app.config_wrap = false;
+        app.refresh_content();
+        app.config_hscroll = 10;
+
+        let text = render_text_sized(&mut app, 120, 30);
+        assert!(
+            text.contains("abcdefghijklmnopqrstuvwxyz0123456789"),
+            "missing scrolled segment:\n{text}"
+        );
+        assert!(
+            !text.contains("\"data\":"),
+            "key should be scrolled off:\n{text}"
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

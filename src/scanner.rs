@@ -107,7 +107,34 @@ impl ProviderIconsMode {
 pub struct ProviderIcon {
     pub glyph: char,
     pub rgb: (u8, u8, u8),
+    pub monogram: &'static str,
+    /// 6x4 pixel-art logo (None = transparent), rendered with half blocks
+    /// so it works in any font. `#` in patterns maps to `rgb`.
+    pub pixels: [[Option<(u8, u8, u8)>; 6]; 4],
 }
+
+fn pattern_pixels(
+    rows: &[&str; 4],
+    brand: (u8, u8, u8),
+) -> [[Option<(u8, u8, u8)>; 6]; 4] {
+    let mut pixels = [[None; 6]; 4];
+    for (y, row) in rows.iter().enumerate() {
+        for (x, ch) in row.chars().take(6).enumerate() {
+            pixels[y][x] = match ch {
+                '#' => Some(brand),
+                'W' => Some((255, 255, 255)),
+                'R' => Some((234, 67, 53)),
+                'Y' => Some((251, 188, 4)),
+                'G' => Some((52, 168, 83)),
+                'B' => Some((66, 133, 244)),
+                _ => None,
+            };
+        }
+    }
+    pixels
+}
+
+type IconSpec = (char, char, char, (u8, u8, u8), &'static str, [&'static str; 4]);
 
 /// Icon for a model row, resolved from company/provider/model/tool naming
 /// (same heuristics as `company_for_model`).
@@ -120,52 +147,57 @@ pub fn provider_icon_for(
 ) -> ProviderIcon {
     let p = provider.to_lowercase();
     let m = model.to_lowercase();
-    // (ascii, nerd, custom-PUA, brand rgb)
-    let (ascii, nerd, custom, rgb): (char, char, char, (u8, u8, u8)) =
+    // (ascii, nerd, custom-PUA, brand rgb, monogram, 6x4 pixel pattern)
+    let (ascii, nerd, custom, rgb, monogram, pattern): IconSpec =
         if p.contains("anthropic") || company == "Anthropic" || m.starts_with("claude") {
-            ('A', '\u{f06a9}', '\u{e001}', (217, 119, 87))
-        } else if p.contains("openai")
-            || company == "OpenAI"
-            || m.starts_with("gpt")
-            || m.starts_with("o1")
-            || m.starts_with("o3")
-            || m.starts_with("o4")
-            || m.contains("codex")
-        {
-            ('O', '\u{f0618}', '\u{f0618}', (16, 163, 127))
-        } else if p.contains("google") || company == "Google" || m.starts_with("gemini") {
-            ('G', '\u{f1a0}', '\u{f1a0}', (66, 133, 244))
-        } else if p.contains("meta") || company == "Meta" || m.contains("llama") {
-            ('M', '\u{f0365}', '\u{f0365}', (24, 119, 242))
-        } else if p.contains("deepseek") || company == "DeepSeek" || m.contains("deepseek") {
-            ('D', '\u{f06a9}', '\u{e002}', (77, 107, 254))
-        } else if p.contains("xai") || company == "xAI" || m.starts_with("grok") {
-            ('X', '\u{f06a9}', '\u{e003}', (255, 255, 255))
-        } else if p.contains("z.ai")
-            || p.contains("zhipu")
-            || company == "Z.AI"
-            || m.starts_with("glm")
-        {
-            ('Z', '\u{f06a9}', '\u{e004}', (124, 58, 237))
-        } else if p.contains("openrouter") || m.contains("openrouter") {
-            ('R', '\u{f06f3}', '\u{e006}', (168, 85, 247))
-        } else if p.contains("opencode") || company == "OpenCode" || tool == "OpenCode" {
-            ('>', '\u{f120}', '\u{e005}', (96, 165, 250))
-        } else if company == "MiniMax" || m.contains("minimax") {
-            ('M', '\u{f06a9}', '\u{f06a9}', (249, 115, 22))
-        } else if company == "Moonshot AI" || m.starts_with("kimi") {
-            ('K', '\u{f06a9}', '\u{f06a9}', (229, 229, 228))
-        } else if company == "Alibaba" || m.starts_with("qwen") {
-            ('Q', '\u{f06a9}', '\u{f06a9}', (255, 106, 0))
-        } else {
-            ('*', '\u{f06a9}', '\u{f06a9}', (148, 163, 184))
-        };
+        ('A', '\u{f06a9}', '\u{e001}', (217, 119, 87), "An", [".#..#.", "..##..", ".####.", ".#..#."])
+    } else if p.contains("openai")
+        || company == "OpenAI"
+        || m.starts_with("gpt")
+        || m.starts_with("o1")
+        || m.starts_with("o3")
+        || m.starts_with("o4")
+        || m.contains("codex")
+    {
+        ('O', '\u{f0618}', '\u{f0618}', (16, 163, 127), "OA", [".####.", "#....#", "#....#", ".####."])
+    } else if p.contains("google") || company == "Google" || m.starts_with("gemini") {
+        ('G', '\u{f1a0}', '\u{f1a0}', (66, 133, 244), "Go", [".RRRR.", "Y....G", "Y..BBB", ".YYYYB"])
+    } else if p.contains("meta") || company == "Meta" || m.contains("llama") {
+        ('M', '\u{f0365}', '\u{f0365}', (24, 119, 242), "Me", ["##..##", "#.##.#", "#.##.#", "##..##"])
+    } else if p.contains("deepseek") || company == "DeepSeek" || m.contains("deepseek") {
+        ('D', '\u{f06a9}', '\u{e002}', (77, 107, 254), "DS", ["...#..", "..###.", ".#####", "..###."])
+    } else if p.contains("xai") || company == "xAI" || m.starts_with("grok") {
+        ('X', '\u{f06a9}', '\u{e003}', (255, 255, 255), "xA", ["#....#", ".#..#.", ".#..#.", "#....#"])
+    } else if p.contains("z.ai")
+        || p.contains("zhipu")
+        || company == "Z.AI"
+        || m.starts_with("glm")
+    {
+        ('Z', '\u{f06a9}', '\u{e004}', (124, 58, 237), "ZA", ["######", "....#.", "...#..", "######"])
+    } else if p.contains("openrouter") || m.contains("openrouter") {
+        ('R', '\u{f06f3}', '\u{e006}', (168, 85, 247), "OR", [".#..#.", "..##..", ".#..#.", "..##.."])
+    } else if p.contains("opencode") || company == "OpenCode" || tool == "OpenCode" {
+        ('>', '\u{f120}', '\u{e005}', (96, 165, 250), "Op", [".#..#.", ".####.", ".####.", ".#..#."])
+    } else if company == "MiniMax" || m.contains("minimax") {
+        ('M', '\u{f06a9}', '\u{f06a9}', (249, 115, 22), "MM", ["#....#", "##..##", "#....#", "#....#"])
+    } else if company == "Moonshot AI" || m.starts_with("kimi") {
+        ('K', '\u{f06a9}', '\u{f06a9}', (229, 229, 228), "KM", ["..###.", ".#...#", ".#....", "..###."])
+    } else if company == "Alibaba" || m.starts_with("qwen") {
+        ('Q', '\u{f06a9}', '\u{f06a9}', (255, 106, 0), "Qw", ["..##..", ".#..#.", "######", "#....#"])
+    } else {
+        ('*', '\u{f06a9}', '\u{f06a9}', (148, 163, 184), "AI", ["..##..", ".####.", ".####.", "..##.."])
+    };
     let glyph = match mode {
         ProviderIconsMode::Nerd => nerd,
         ProviderIconsMode::CustomFont => custom,
         ProviderIconsMode::Ascii => ascii,
     };
-    ProviderIcon { glyph, rgb }
+    ProviderIcon {
+        glyph,
+        rgb,
+        monogram,
+        pixels: pattern_pixels(&pattern, rgb),
+    }
 }
 
 pub fn brand_for_tool(tool: &str) -> Brand {
@@ -1603,13 +1635,75 @@ fn for_each_jsonl<F: FnMut(&serde_json::Value)>(
     }
 }
 
-pub fn load_token_usage(home: &Path) -> TokenUsageReport {
+pub fn load_token_usage(home: &Path, project_roots: &[PathBuf]) -> TokenUsageReport {
     let mut report = TokenUsageReport::default();
     scan_claude(&mut report, home);
     scan_codex(&mut report, home);
     scan_opencode(&mut report, home);
     scan_gemini(&mut report, home);
+    scan_aider_histories(&mut report, project_roots);
     report
+}
+
+/// Aider keeps no structured usage log, but its chat histories contain
+/// per-turn `Tokens: X sent, Y received` lines. They have no timestamps,
+/// so usage is attributed to the history file's last-modified day.
+fn scan_aider_histories(report: &mut TokenUsageReport, project_roots: &[PathBuf]) {
+    for root in project_roots {
+        for file in collect_files(root, &["md"], 2, 50) {
+            let is_history = file
+                .file_name()
+                .map(|name| name == ".aider.chat.history.md")
+                .unwrap_or(false);
+            if !is_history {
+                continue;
+            }
+            report.files_scanned += 1;
+            let Some(day) = modified_ms(&file).map(date_from_epoch_ms) else {
+                continue;
+            };
+            let text = read_text_capped(&file, 2_000_000);
+            for line in text.lines() {
+                let Some(idx) = line.find("Tokens:") else {
+                    continue;
+                };
+                let segment = line[idx + 7..]
+                    .split("Total cost")
+                    .next()
+                    .unwrap_or("");
+                let amounts: Vec<f64> = segment
+                    .split_whitespace()
+                    .filter_map(parse_aider_amount)
+                    .collect();
+                if amounts.len() >= 2 {
+                    report.record(
+                        "Aider",
+                        day.clone(),
+                        TokenTotals {
+                            input: amounts[0] as u64,
+                            output: amounts[1] as u64,
+                            cache_read: 0,
+                            cache_write: 0,
+                        },
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn parse_aider_amount(token: &str) -> Option<f64> {
+    let token = token.trim().trim_end_matches(',');
+    let (number, multiplier) = match token.chars().last() {
+        Some('k') | Some('K') => (&token[..token.len() - 1], 1_000.0),
+        Some('M') => (&token[..token.len() - 1], 1_000_000.0),
+        _ => (token, 1.0),
+    };
+    let number: String = number
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    number.parse::<f64>().ok().map(|value| value * multiplier)
 }
 
 fn scan_claude(report: &mut TokenUsageReport, home: &Path) {
@@ -3019,7 +3113,7 @@ mod tests {
         // Same message id twice (stream snapshot): counted once, largest wins.
         fs::write(dir.join("s.jsonl"), format!("{}\n{}\n", line(10), line(99))).unwrap();
 
-        let report = load_token_usage(&home);
+        let report = load_token_usage(&home, &[]);
         let day = report.days.get("2026-12-12").copied().unwrap_or_default();
         assert_eq!(day.input, 100);
         assert_eq!(day.output, 99);
@@ -3094,7 +3188,7 @@ mod tests {
         )
         .unwrap();
 
-        let report = load_token_usage(&home);
+        let report = load_token_usage(&home, &[]);
         let day = report.days.get("2026-12-12").copied().unwrap_or_default();
         // First event has no predecessor (skipped), second contributes delta,
         // archived session contributes its last_token_usage.
@@ -3128,7 +3222,7 @@ mod tests {
         if !db.is_file() {
             return;
         }
-        let report = load_token_usage(&home);
+        let report = load_token_usage(&home, &[]);
         let opencode = report
             .tool_totals
             .get("OpenCode")
@@ -3316,7 +3410,7 @@ mod tests {
         )
         .unwrap();
 
-        let report = load_token_usage(&home);
+        let report = load_token_usage(&home, &[]);
         let totals = report.tool_totals.get("Gemini CLI").copied().unwrap_or_default();
         assert_eq!(totals.input, 100);
         assert_eq!(totals.output, 40);
@@ -3328,6 +3422,25 @@ mod tests {
                 .map(|info| info.company.as_str()),
             Some("Google")
         );
+
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn token_usage_reads_aider_history_files() {
+        let home = temp_home("tokens-aider");
+        let proj = home.join("proj");
+        fs::create_dir_all(&proj).unwrap();
+        fs::write(
+            proj.join(".aider.chat.history.md"),
+            "Some chat\n\nTokens: 1.2k sent, 300 received. Total cost: $0.01\nTokens: 200 sent, 1.5k received.\n",
+        )
+        .unwrap();
+
+        let report = load_token_usage(&home, &[proj]);
+        let totals = report.tool_totals.get("Aider").copied().unwrap_or_default();
+        assert_eq!(totals.input, 1400);
+        assert_eq!(totals.output, 1800);
 
         let _ = fs::remove_dir_all(&home);
     }
