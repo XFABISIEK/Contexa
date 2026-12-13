@@ -110,16 +110,16 @@ pub struct ProviderIcon {
     pub monogram: &'static str,
     /// 6x4 pixel-art logo (None = transparent), rendered with half blocks
     /// so it works in any font. `#` in patterns maps to `rgb`.
-    pub pixels: [[Option<(u8, u8, u8)>; 6]; 4],
+    pub pixels: [[Option<(u8, u8, u8)>; 8]; 6],
 }
 
 fn pattern_pixels(
-    rows: &[&str; 4],
+    rows: &[&str; 6],
     brand: (u8, u8, u8),
-) -> [[Option<(u8, u8, u8)>; 6]; 4] {
-    let mut pixels = [[None; 6]; 4];
+) -> [[Option<(u8, u8, u8)>; 8]; 6] {
+    let mut pixels = [[None; 8]; 6];
     for (y, row) in rows.iter().enumerate() {
-        for (x, ch) in row.chars().take(6).enumerate() {
+        for (x, ch) in row.chars().take(8).enumerate() {
             pixels[y][x] = match ch {
                 '#' => Some(brand),
                 'W' => Some((255, 255, 255)),
@@ -134,7 +134,7 @@ fn pattern_pixels(
     pixels
 }
 
-type IconSpec = (char, char, char, (u8, u8, u8), &'static str, [&'static str; 4]);
+type IconSpec = (char, char, char, (u8, u8, u8), &'static str, [&'static str; 6]);
 
 /// Icon for a model row, resolved from company/provider/model/tool naming
 /// (same heuristics as `company_for_model`).
@@ -147,10 +147,10 @@ pub fn provider_icon_for(
 ) -> ProviderIcon {
     let p = provider.to_lowercase();
     let m = model.to_lowercase();
-    // (ascii, nerd, custom-PUA, brand rgb, monogram, 6x4 pixel pattern)
+    // (ascii, nerd, custom-PUA, brand rgb, monogram, 8x6 pixel pattern)
     let (ascii, nerd, custom, rgb, monogram, pattern): IconSpec =
         if p.contains("anthropic") || company == "Anthropic" || m.starts_with("claude") {
-        ('A', '\u{f06a9}', '\u{e001}', (217, 119, 87), "An", [".#..#.", "..##..", ".####.", ".#..#."])
+        ('A', '\u{f06a9}', '\u{e001}', (217, 119, 87), "An", ["#..##..#", ".######.", "...##...", "...##...", ".######.", "#..##..#"])
     } else if p.contains("openai")
         || company == "OpenAI"
         || m.starts_with("gpt")
@@ -159,33 +159,33 @@ pub fn provider_icon_for(
         || m.starts_with("o4")
         || m.contains("codex")
     {
-        ('O', '\u{f0618}', '\u{f0618}', (16, 163, 127), "OA", [".####.", "#....#", "#....#", ".####."])
+        ('O', '\u{f0618}', '\u{f0618}', (16, 163, 127), "OA", [".######.", "##....##", "#..##..#", "#..##..#", "##....##", ".######."])
     } else if p.contains("google") || company == "Google" || m.starts_with("gemini") {
-        ('G', '\u{f1a0}', '\u{f1a0}', (66, 133, 244), "Go", [".RRRR.", "Y....G", "Y..BBB", ".YYYYB"])
+        ('G', '\u{f1a0}', '\u{f1a0}', (66, 133, 244), "Go", [".RRRRRR.", "R......G", "Y......G", "Y..BBBBB", "Y......G", ".YYYYBB."])
     } else if p.contains("meta") || company == "Meta" || m.contains("llama") {
-        ('M', '\u{f0365}', '\u{f0365}', (24, 119, 242), "Me", ["##..##", "#.##.#", "#.##.#", "##..##"])
+        ('M', '\u{f0365}', '\u{f0365}', (24, 119, 242), "Me", ["##....##", "#..##..#", ".#.##.#.", ".#.##.#.", "#..##..#", "##....##"])
     } else if p.contains("deepseek") || company == "DeepSeek" || m.contains("deepseek") {
-        ('D', '\u{f06a9}', '\u{e002}', (77, 107, 254), "DS", ["...#..", "..###.", ".#####", "..###."])
+        ('D', '\u{f06a9}', '\u{e002}', (77, 107, 254), "DS", ["....#...", "...###..", "..#####.", ".#######", ".#######", "..#####."])
     } else if p.contains("xai") || company == "xAI" || m.starts_with("grok") {
-        ('X', '\u{f06a9}', '\u{e003}', (255, 255, 255), "xA", ["#....#", ".#..#.", ".#..#.", "#....#"])
+        ('X', '\u{f06a9}', '\u{e003}', (255, 255, 255), "xA", ["#......#", ".#....#.", "..#..#..", "..#..#..", ".#....#.", "#......#"])
     } else if p.contains("z.ai")
         || p.contains("zhipu")
         || company == "Z.AI"
         || m.starts_with("glm")
     {
-        ('Z', '\u{f06a9}', '\u{e004}', (124, 58, 237), "ZA", ["######", "....#.", "...#..", "######"])
+        ('Z', '\u{f06a9}', '\u{e004}', (124, 58, 237), "ZA", ["########", "......#.", ".....#..", "....#...", "...#....", "########"])
     } else if p.contains("openrouter") || m.contains("openrouter") {
-        ('R', '\u{f06f3}', '\u{e006}', (168, 85, 247), "OR", [".#..#.", "..##..", ".#..#.", "..##.."])
+        ('R', '\u{f06f3}', '\u{e006}', (168, 85, 247), "OR", [".##..##.", "..####..", "...##...", "..####..", ".##..##.", "...##..."])
     } else if p.contains("opencode") || company == "OpenCode" || tool == "OpenCode" {
-        ('>', '\u{f120}', '\u{e005}', (96, 165, 250), "Op", [".#..#.", ".####.", ".####.", ".#..#."])
+        ('>', '\u{f120}', '\u{e005}', (96, 165, 250), "Op", [".##..##.", ".#....#.", ".######.", ".######.", ".#....#.", ".##..##."])
     } else if company == "MiniMax" || m.contains("minimax") {
-        ('M', '\u{f06a9}', '\u{f06a9}', (249, 115, 22), "MM", ["#....#", "##..##", "#....#", "#....#"])
+        ('M', '\u{f06a9}', '\u{f06a9}', (249, 115, 22), "MM", ["#......#", "##....##", "#.####.#", "#......#", "#......#", "#......#"])
     } else if company == "Moonshot AI" || m.starts_with("kimi") {
-        ('K', '\u{f06a9}', '\u{f06a9}', (229, 229, 228), "KM", ["..###.", ".#...#", ".#....", "..###."])
+        ('K', '\u{f06a9}', '\u{f06a9}', (229, 229, 228), "KM", ["...###..", "..#...#.", ".#......", ".#......", ".#...#..", "...###.."])
     } else if company == "Alibaba" || m.starts_with("qwen") {
-        ('Q', '\u{f06a9}', '\u{f06a9}', (255, 106, 0), "Qw", ["..##..", ".#..#.", "######", "#....#"])
+        ('Q', '\u{f06a9}', '\u{f06a9}', (255, 106, 0), "Qw", ["...##...", "..#..#..", ".#....#.", "#######.", "#......#", "#......#"])
     } else {
-        ('*', '\u{f06a9}', '\u{f06a9}', (148, 163, 184), "AI", ["..##..", ".####.", ".####.", "..##.."])
+        ('*', '\u{f06a9}', '\u{f06a9}', (148, 163, 184), "AI", ["...##...", "..####..", ".######.", ".######.", "..####..", "...##..."])
     };
     let glyph = match mode {
         ProviderIconsMode::Nerd => nerd,
@@ -3391,6 +3391,16 @@ mod tests {
         assert_eq!(fallback.glyph, '\u{f120}');
         let unknown = icon("Unknown", "", "zzz", "", ProviderIconsMode::Nerd);
         assert_eq!(unknown.glyph, '\u{f06a9}');
+        // Pixel maps: anthropic burst starts with a brand pixel at (0,0).
+        let anthropic = icon(
+            "Anthropic",
+            "anthropic",
+            "claude-sonnet-4",
+            "Claude Code",
+            ProviderIconsMode::CustomFont,
+        );
+        assert_eq!(anthropic.pixels[0][0], Some((217, 119, 87)));
+        assert_eq!(anthropic.monogram, "An");
     }
 
     #[test]

@@ -3205,7 +3205,7 @@ fn today_days() -> i64 {
 /// `███░░░░…` bar of width 20 with `filled` blocks.
 fn count_bar(filled: usize) -> String {
     let filled = filled.min(20);
-    "█".repeat(filled) + &"░".repeat(20 - filled)
+    "█".repeat(filled) + &"─".repeat(20 - filled)
 }
 
 fn proportion_bar(part: usize, total: usize) -> String {
@@ -3214,7 +3214,7 @@ fn proportion_bar(part: usize, total: usize) -> String {
         .and_then(|value| value.checked_div(total))
         .unwrap_or(0)
         .min(20);
-    "█".repeat(filled) + &"░".repeat(20 - filled)
+    "█".repeat(filled) + &"─".repeat(20 - filled)
 }
 
 /// Contribution-graph grid: `weeks` columns (oldest first, ending with the

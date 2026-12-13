@@ -684,40 +684,56 @@ fn chip_text_color(rgb: (u8, u8, u8)) -> Color {
 fn icon_pixel_lines(
     icon: &crate::scanner::ProviderIcon,
     pal: ThemePalette,
-) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
-    let cell = |top: Option<(u8, u8, u8)>, bottom: Option<(u8, u8, u8)>| -> Span<'static> {
-        match (top, bottom) {
-            (None, None) => Span::styled(" ", Style::default().bg(pal.panel)),
-            (Some(c), None) => Span::styled(
-                "▀",
+) -> Vec<Vec<Span<'static>>> {
+    // Quadrant blocks (U+2596-259F): each cell encodes a 2x2 pixel block
+    // (fg = dominant colour, bg = second colour or panel). Windows
+    // Terminal synthesises quadrant glyphs for any font, so these render
+    // even in Consolas — unlike Nerd Font / sextant codepoints.
+    const QUADRANT_CHARS: [char; 16] = [
+        ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+    ];
+    let mut rows: Vec<Vec<Span<'static>>> = Vec::new();
+    for cy in (0..6).step_by(2) {
+        let mut spans: Vec<Span<'static>> = Vec::new();
+        for cx in (0..8).step_by(2) {
+            // [TL, TR, BL, BR]
+            let quad = [
+                icon.pixels[cy][cx],
+                icon.pixels[cy][cx + 1],
+                icon.pixels[cy + 1][cx],
+                icon.pixels[cy + 1][cx + 1],
+            ];
+            let mut distinct: Vec<(u8, u8, u8)> = Vec::new();
+            for pixel in quad.iter().flatten() {
+                if !distinct.contains(pixel) {
+                    distinct.push(*pixel);
+                }
+            }
+            if distinct.is_empty() {
+                spans.push(Span::styled(" ", Style::default().bg(pal.panel)));
+                continue;
+            }
+            let fg = quad[0].unwrap_or(distinct[0]);
+            let bg = distinct.iter().find(|c| **c != fg).copied();
+            let mut mask = 0u32;
+            for (index, pixel) in quad.iter().enumerate() {
+                if *pixel == Some(fg) {
+                    mask |= 1 << index;
+                }
+            }
+            let ch = QUADRANT_CHARS[mask as usize];
+            let bg_color = bg.map(|c| Color::Rgb(c.0, c.1, c.2)).unwrap_or(pal.panel);
+            spans.push(Span::styled(
+                ch.to_string(),
                 Style::default()
-                    .fg(Color::Rgb(c.0, c.1, c.2))
-                    .bg(pal.panel),
-            ),
-            (None, Some(c)) => Span::styled(
-                "▄",
-                Style::default()
-                    .fg(Color::Rgb(c.0, c.1, c.2))
-                    .bg(pal.panel),
-            ),
-            (Some(a), Some(b)) if a == b => Span::styled(
-                "█",
-                Style::default()
-                    .fg(Color::Rgb(a.0, a.1, a.2))
-                    .bg(pal.panel),
-            ),
-            (Some(a), Some(b)) => Span::styled(
-                "▀",
-                Style::default()
-                    .fg(Color::Rgb(a.0, a.1, a.2))
-                    .bg(Color::Rgb(b.0, b.1, b.2)),
-            ),
+                    .fg(Color::Rgb(fg.0, fg.1, fg.2))
+                    .bg(bg_color)
+                    .add_modifier(Modifier::BOLD),
+            ));
         }
-    };
-    let row = |y: usize| -> Vec<Span<'static>> {
-        (0..6).map(|x| cell(icon.pixels[y][x], icon.pixels[y + 1][x])).collect()
-    };
-    (row(0), row(2))
+        rows.push(spans);
+    }
+    rows
 }
 
 fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
@@ -845,7 +861,7 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         let start_monday = start_monday + skip_weeks as i64 * 7;
         let max_day = grid.iter().flatten().map(|t| t.total()).max().unwrap_or(0);
         let level_bg = [
-            Color::Rgb(40, 40, 55),
+            pal.card,
             Color::Rgb(22, 68, 48),
             Color::Rgb(26, 127, 64),
             Color::Rgb(46, 160, 67),
@@ -986,22 +1002,24 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
                 app.provider_icons,
             );
             if app.provider_icons == ProviderIconsMode::Nerd {
-                // Pixel-art logo (works in any font): name on the first
-                // line, numbers + bar on the second.
-                let (icon_top, icon_bottom) = icon_pixel_lines(&icon, pal);
-                let mut top_spans = icon_top;
-                top_spans.push(Span::raw("  "));
-                top_spans.push(Span::styled(
+                // Pixel-art logo (works in any font): 8x6 icon over three
+                // cell rows — name, numbers, bar — plus a blank separator
+                // so neighbouring icons don't merge into one ladder.
+                let icon_rows = icon_pixel_lines(&icon, pal);
+
+                let mut name_spans = icon_rows[0].clone();
+                name_spans.push(Span::raw("  "));
+                name_spans.push(Span::styled(
                     format!("{} — {}", row.company, row.model),
                     Style::default()
                         .fg(Color::White)
                         .add_modifier(Modifier::BOLD),
                 ));
-                lines.push(Line::from(top_spans));
+                lines.push(Line::from(name_spans));
 
-                let mut bottom_spans = icon_bottom;
-                bottom_spans.push(Span::raw("  "));
-                bottom_spans.push(Span::styled(
+                let mut numbers_spans = icon_rows[1].clone();
+                numbers_spans.push(Span::raw("  "));
+                numbers_spans.push(Span::styled(
                     tpl(
                         s.tokens_breakdown,
                         &[
@@ -1014,20 +1032,24 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
                     ),
                     dim,
                 ));
-                bottom_spans.push(Span::styled(
+                numbers_spans.push(Span::styled(
                     format!("  {} {}", format_count_short(disp_total), s.tokens_word),
                     Style::default().add_modifier(Modifier::BOLD),
                 ));
-                bottom_spans.push(Span::raw("  "));
-                bottom_spans.push(Span::styled(
+                lines.push(Line::from(numbers_spans));
+
+                let mut bar_spans = icon_rows[2].clone();
+                bar_spans.push(Span::raw("  "));
+                bar_spans.push(Span::styled(
                     "█".repeat(bar_len),
                     Style::default().fg(pal.accent_tokens),
                 ));
-                bottom_spans.push(Span::styled(
+                bar_spans.push(Span::styled(
                     "─".repeat(16usize.saturating_sub(bar_len)),
                     Style::default().fg(pal.dim),
                 ));
-                lines.push(Line::from(bottom_spans));
+                lines.push(Line::from(bar_spans));
+                lines.push(Line::raw(""));
             } else {
                 lines.push(Line::from(vec![
                     Span::styled(
@@ -1461,23 +1483,23 @@ fn draw_projects(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         .map(|project| {
             let rules_badge = if project.rules.is_some() {
                 Span::styled(
-                    format!("●{}", s.proj_rules.to_lowercase()),
+                    format!("● {}", s.proj_rules.to_lowercase()),
                     Style::default().fg(Color::Green),
                 )
             } else {
                 Span::styled(
-                    format!("○{}", s.proj_rules.to_lowercase()),
+                    format!("○ {}", s.proj_rules.to_lowercase()),
                     Style::default().fg(pal.dim),
                 )
             };
             let memory_badge = if project.context.is_some() {
                 Span::styled(
-                    format!("●{}", s.proj_memory.to_lowercase()),
+                    format!("● {}", s.proj_memory.to_lowercase()),
                     Style::default().fg(Color::Green),
                 )
             } else {
                 Span::styled(
-                    format!("○{}", s.proj_memory.to_lowercase()),
+                    format!("○ {}", s.proj_memory.to_lowercase()),
                     Style::default().fg(pal.dim),
                 )
             };
@@ -1762,7 +1784,7 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
     let bar = Paragraph::new(line).style(
         Style::default()
             .fg(Color::White)
-            .bg(Color::Rgb(30, 30, 46)),
+            .bg(pal.footer),
     );
     frame.render_widget(bar, area);
 }
