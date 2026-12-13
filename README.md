@@ -98,6 +98,7 @@ Scanned from `~/.claude/skills`, `~/.config/opencode/skills` and other standard 
 
 | Category | Templates |
 |---|---|
+| `contexa` | `contexa-control` (always pinned first; auto-installed on startup) |
 | `ui` | `ui-review`, `a11y-audit` |
 | `usage` | `token-saver`, `prompt-precision` |
 | `code` | `code-review`, `tests-first`, `refactor-safe` |
@@ -105,7 +106,7 @@ Scanned from `~/.claude/skills`, `~/.config/opencode/skills` and other standard 
 | `docs` | `readme-writer`, `changelog` |
 | `git` | `conventional-commits`, `pr-summary` |
 
-Press **`n`** in the Skills pane to create your own skill from scratch: type a name, Contexa slugifies it (`My Helper` → `my-helper`), creates the directory with a `SKILL.md` skeleton (frontmatter + TODO sections) and opens it in your editor right away. The same via CLI: `contexa skill create "My Helper" [--category X] [--description "..."] [--edit]`.
+The bundled **`contexa-control`** skill is pinned at the top of the list and auto-installed on first start — it teaches any agent the CLI commands, settings locations and conventions for driving Contexa. Press **`n`** in the Skills pane to create your own skill from scratch: type a name, Contexa slugifies it (`My Helper` → `my-helper`), creates the directory with a `SKILL.md` skeleton (frontmatter + TODO sections) and opens it in your editor right away. The same via CLI: `contexa skill create "My Helper" [--category X] [--description "..."] [--edit]`.
 
 Installed skills land in the primary skills root (`~/.claude/skills` or `~/.config/opencode/skills`), carry a `category:` frontmatter shown in the list, and are picked up automatically by the tools.
 

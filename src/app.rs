@@ -1329,6 +1329,7 @@ pub struct App {
 
 impl App {
     pub fn new() -> Self {
+        crate::scanner::ensure_contexa_control_skill(&home_dir());
         let mut scan = scan_all();
         let skill_state = load_skill_state();
         apply_skill_state(&mut scan.skills, &skill_state);

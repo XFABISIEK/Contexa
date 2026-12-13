@@ -69,11 +69,23 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
         .iter()
         .map(|item| match item {
             MenuItem::Dashboard => ListItem::new(Line::from(vec![
-                Span::styled(" ▦ ", Style::default().fg(pal.accent_dashboard)),
+                Span::styled(
+                    " ▦ ",
+                    Style::default()
+                        .bg(pal.accent_dashboard)
+                        .fg(Color::Black)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(s.menu_dashboard),
             ])),
             MenuItem::Projects => ListItem::new(Line::from(vec![
-                Span::styled(" ▣ ", Style::default().fg(pal.accent_projects)),
+                Span::styled(
+                    " ▣ ",
+                    Style::default()
+                        .bg(pal.accent_projects)
+                        .fg(Color::Black)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(s.menu_projects),
                 Span::styled(
                     format!("  ({})", app.scan.projects.len()),
@@ -81,7 +93,13 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                 ),
             ])),
             MenuItem::Skills => ListItem::new(Line::from(vec![
-                Span::styled(" ✦ ", Style::default().fg(pal.accent_skills)),
+                Span::styled(
+                    " ✦ ",
+                    Style::default()
+                        .bg(pal.accent_skills)
+                        .fg(Color::Black)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(s.menu_skills),
                 Span::styled(
                     format!("  ({})", app.scan.skills.len()),
@@ -89,11 +107,23 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                 ),
             ])),
             MenuItem::Tokens => ListItem::new(Line::from(vec![
-                Span::styled(" ◈ ", Style::default().fg(pal.accent_tokens)),
+                Span::styled(
+                    " ◈ ",
+                    Style::default()
+                        .bg(pal.accent_tokens)
+                        .fg(Color::Black)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(s.menu_tokens),
             ])),
             MenuItem::Settings => ListItem::new(Line::from(vec![
-                Span::styled(" ⚙ ", Style::default().fg(pal.accent_settings)),
+                Span::styled(
+                    " ⚙ ",
+                    Style::default()
+                        .bg(pal.accent_settings)
+                        .fg(Color::Black)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(s.menu_settings),
             ])),
             MenuItem::Recent => {
@@ -103,7 +133,13 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                     .map(|files| format!("  ({})", files.len()))
                     .unwrap_or_default();
                 ListItem::new(Line::from(vec![
-                    Span::styled(" ↻ ", Style::default().fg(pal.accent_projects)),
+                    Span::styled(
+                        " ↻ ",
+                        Style::default()
+                            .bg(pal.accent_projects)
+                            .fg(Color::Black)
+                            .add_modifier(Modifier::BOLD),
+                    ),
                     Span::raw(s.menu_recent),
                     Span::styled(count, Style::default().fg(pal.dim)),
                 ]))
@@ -127,13 +163,9 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                     let brand = config.brand();
                     let tile_bg = Color::Rgb(brand.bg.0, brand.bg.1, brand.bg.2);
                     let tile_fg = Color::Rgb(brand.fg.0, brand.fg.1, brand.fg.2);
-                    let tile_glyph = Span::styled(
-                        format!("{} ", brand.glyph),
-                        Style::default().fg(tile_bg).add_modifier(Modifier::BOLD),
-                    );
                     let tile_left = Span::styled("▌", Style::default().fg(tile_bg));
                     let tile_mid = Span::styled(
-                        format!(" {} ", brand.monogram),
+                        format!(" {} {} ", brand.glyph, brand.monogram),
                         Style::default()
                             .bg(tile_bg)
                             .fg(tile_fg)
@@ -148,7 +180,6 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                     let scope = if config.local { "  (local)" } else { "" };
                     ListItem::new(vec![
                         Line::from(vec![
-                            tile_glyph,
                             tile_left,
                             tile_mid,
                             tile_right,
@@ -599,6 +630,16 @@ fn split_list_and_detail(area: Rect) -> Vec<Rect> {
         .to_vec()
 }
 
+/// Readable text colour on a brand-colour chip background.
+fn chip_text_color(rgb: (u8, u8, u8)) -> Color {
+    let luminance = (0.299 * rgb.0 as f64 + 0.587 * rgb.1 as f64 + 0.114 * rgb.2 as f64) / 255.0;
+    if luminance > 0.6 {
+        Color::Black
+    } else {
+        Color::White
+    }
+}
+
 fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     use crate::scanner::{
         civil_from_days, format_count, format_count_short, provider_icon_for, TokenTotals,
@@ -865,9 +906,10 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
             );
             lines.push(Line::from(vec![
                 Span::styled(
-                    icon.glyph.to_string(),
+                    format!(" {} ", icon.glyph),
                     Style::default()
-                        .fg(Color::Rgb(icon.rgb.0, icon.rgb.1, icon.rgb.2))
+                        .bg(Color::Rgb(icon.rgb.0, icon.rgb.1, icon.rgb.2))
+                        .fg(chip_text_color(icon.rgb))
                         .add_modifier(Modifier::BOLD),
                 ),
                 Span::raw("  "),

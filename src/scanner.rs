@@ -433,30 +433,71 @@ fn is_ignored_dir_name(name: &str) -> bool {
         )
 }
 
-fn is_project_dir(dir: &Path) -> bool {
-    PROJECT_MARKERS
-        .iter()
-        .any(|marker| dir.join(marker).exists())
+struct DirListing {
+    names: HashSet<String>,
+    files: HashSet<String>,
+    subdirs: Vec<PathBuf>,
+}
+
+/// One `read_dir` pass over a directory: all entry names, file names and
+/// subdirectory paths (replaces dozens of per-marker `exists()` stats).
+fn dir_listing(path: &Path) -> DirListing {
+    let mut listing = DirListing {
+        names: HashSet::new(),
+        files: HashSet::new(),
+        subdirs: Vec::new(),
+    };
+    if let Ok(entries) = fs::read_dir(path) {
+        for entry in entries.filter_map(|entry| entry.ok()) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let entry_path = entry.path();
+            let file_type = entry.file_type();
+            let is_file = file_type.as_ref().map(|t| t.is_file()).unwrap_or(false);
+            let is_dir = file_type.as_ref().map(|t| t.is_dir()).unwrap_or(false);
+            if is_file {
+                listing.files.insert(name.clone());
+            }
+            if is_dir {
+                listing.subdirs.push(entry_path);
+            }
+            listing.names.insert(name);
+        }
+    }
+    listing
 }
 
 fn make_project(path: PathBuf) -> ProjectEntry {
+    let listing = dir_listing(&path);
+    make_project_from_listing(path, &listing.names, &listing.files)
+}
+
+fn make_project_from_listing(
+    path: PathBuf,
+    names: &HashSet<String>,
+    file_names: &HashSet<String>,
+) -> ProjectEntry {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string());
     let markers = PROJECT_MARKERS
         .iter()
-        .filter(|marker| path.join(marker).exists())
+        .filter(|marker| names.contains(**marker))
         .map(|marker| marker.to_string())
         .collect();
     let rules = RULES_CANDIDATES
         .iter()
-        .map(|rel| path.join(rel))
-        .find(|candidate| candidate.is_file());
+        .find(|rel| file_names.contains(**rel))
+        .map(|rel| path.join(rel));
     let context = CONTEXT_CANDIDATES
         .iter()
-        .map(|rel| path.join(rel))
-        .find(|candidate| candidate.is_file());
+        .find(|rel| {
+            file_names.contains(**rel)
+                || (**rel == ".contexa/memory.md"
+                    && names.contains(".contexa")
+                    && path.join(rel).is_file())
+        })
+        .map(|rel| path.join(rel));
     ProjectEntry {
         name,
         path,
@@ -519,7 +560,7 @@ fn collect_tree_entries(
         return;
     };
     let mut visible: Vec<(bool, String, PathBuf)> = Vec::new();
-    for entry in read_dir.filter_map(|entry| entry.ok()) {
+    for entry in read_dir.filter_map(|entry| entry.ok()).take(1000) {
         let name = entry.file_name().to_string_lossy().into_owned();
         let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
         if is_dir && is_tree_ignored(&name) {
@@ -718,7 +759,8 @@ pub fn quick_project_summary(project: &ProjectEntry) -> ProjectSummary {
     // Languages: shallow histogram over the root and src/ only.
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut scanned = 0usize;
-    for dir in [root.clone(), root.join("src")] {
+    let mut relative_paths: HashSet<String> = HashSet::new();
+    for (dir_index, dir) in [root.clone(), root.join("src")].into_iter().enumerate() {
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
         };
@@ -730,6 +772,12 @@ pub fn quick_project_summary(project: &ProjectEntry) -> ProjectSummary {
             let path = entry.path();
             if !path.is_file() {
                 continue;
+            }
+            let file_name = entry.file_name().to_string_lossy().into_owned();
+            if dir_index == 0 {
+                relative_paths.insert(file_name);
+            } else {
+                relative_paths.insert(format!("src/{file_name}"));
             }
             if let Some(ext) = path.extension().and_then(|ext| ext.to_str()) {
                 *counts.entry(language_label(&ext.to_lowercase())).or_insert(0) += 1;
@@ -756,7 +804,7 @@ pub fn quick_project_summary(project: &ProjectEntry) -> ProjectSummary {
     ];
     let entry_points: Vec<String> = ENTRY_CANDIDATES
         .iter()
-        .filter(|rel| root.join(rel).is_file())
+        .filter(|rel| relative_paths.contains(**rel))
         .map(|rel| rel.to_string())
         .collect();
 
@@ -895,25 +943,28 @@ fn collect_projects(
     if found.len() >= MAX_PROJECTS {
         return;
     }
+    // One listing decides both "is this a project?" and its markers/rules.
+    let listing = dir_listing(dir);
+    let is_project = PROJECT_MARKERS
+        .iter()
+        .any(|marker| listing.names.contains(*marker));
     // The current-directory root itself counts as a project too.
     let is_root = depth == 0;
-    if is_project_dir(dir) && (is_root || !is_ignored_dir_name(dir_name(dir))) {
+    if is_project && (is_root || !is_ignored_dir_name(dir_name(dir))) {
         let key = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
         if seen.insert(key) {
-            found.push(make_project(dir.to_path_buf()));
+            found.push(make_project_from_listing(
+                dir.to_path_buf(),
+                &listing.names,
+                &listing.files,
+            ));
         }
         return;
     }
     if depth >= 3 {
         return;
     }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut subdirs: Vec<PathBuf> = entries
-        .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|path| path.is_dir())
-        .collect();
+    let mut subdirs = listing.subdirs;
     subdirs.sort();
     for subdir in subdirs {
         if is_ignored_dir_name(dir_name(&subdir)) {
@@ -945,7 +996,8 @@ pub fn scan_skills(home: &Path) -> Vec<SkillEntry> {
     for root in roots {
         scan_skill_root(&root, &mut found, &mut seen);
     }
-    found.sort_by_key(|skill| skill.name.to_lowercase());
+    // The bundled control skill always stays on top of the list.
+    found.sort_by_key(|skill| (skill.name != "contexa-control", skill.name.to_lowercase()));
     found
 }
 
@@ -1032,8 +1084,20 @@ fn first_file_with_extensions(dir: &Path, extensions: &[&str]) -> Option<PathBuf
 
 /// Description from a skill file: frontmatter `description:` if present,
 /// otherwise the first heading is skipped and the first prose line is used.
+/// Reads at most `max_bytes` of a text file (skill frontmatter lives at
+/// the top; whole-file reads of large skill files are wasted work).
+fn read_text_capped(path: &Path, max_bytes: usize) -> String {
+    use std::io::Read;
+    let Ok(mut file) = fs::File::open(path) else {
+        return String::new();
+    };
+    let mut buf: Vec<u8> = Vec::new();
+    let _ = file.by_ref().take(max_bytes as u64).read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
 fn skill_description(path: &Path) -> Option<String> {
-    let text = fs::read_to_string(path).ok()?;
+    let text = read_text_capped(path, 8192);
     const MAX_LEN: usize = 160;
     let mut in_frontmatter = false;
     let mut first_line = true;
@@ -1069,7 +1133,7 @@ fn skill_description(path: &Path) -> Option<String> {
 
 /// One `key: value` pair from a skill file's YAML frontmatter.
 fn skill_frontmatter_value(path: &Path, key: &str) -> Option<String> {
-    let text = fs::read_to_string(path).ok()?;
+    let text = read_text_capped(path, 8192);
     let prefix = format!("{key}:");
     let mut in_frontmatter = false;
     let mut first_line = true;
@@ -2164,6 +2228,42 @@ pub struct SkillTemplate {
 /// `contexa skill install <category>/<name>` or the `i` key in the Skills pane.
 pub const SKILL_CATALOG: &[SkillTemplate] = &[
     SkillTemplate {
+        category: "contexa",
+        name: "contexa-control",
+        description: "Always load first: control Contexa via CLI/TUI — configs, projects, skills, tokens, settings, updates.",
+        body: r##"## When to use
+Whenever a task involves Contexa itself: checking or editing tool configs, managing projects or skills, reading token usage, changing language/theme/texts, or updating the app. Load this skill first; it is pinned at the top of Contexa's skill list.
+
+## How to talk to Contexa (CLI — preferred for agents)
+Run `contexa <command> --json` from any terminal (add the folder with contexa.exe to PATH if needed):
+- `status` — configs, projects, skills + token totals
+- `configs` / `projects` / `skills` — full lists with paths and metadata
+- `tokens --period day|week|month` — buckets plus per-model/company totals
+- `recent` — files changed in the last 30 days (projects + configs)
+- `texts` — your custom UI text overrides file and active overrides
+- `edit-config <tool|file>` — print the config path (with --json), or open it in an editor (without)
+Exit codes: 0 ok, 1 runtime error, 2 usage error. With --json, parse stdout; errors come as JSON on stderr.
+
+## Mutating Contexa safely
+- `project add <path>` / `project remove <name|path>` — persisted in the projects registry
+- `skill toggle <name> --on|--off` — enable/disable a skill by (partial) name
+- `skill install <category>/<name>` and `skill create <name> [--category X] [--description "..."] [--edit]`
+- `update [--check]` — check for / install the latest release (SHA-256 verified)
+Read before writing: run the matching --json command first, make the smallest change, then verify by running it again.
+
+## Where things live
+- Settings (language, theme, provider icons, auto-update): <config>/contexa/settings.json
+- Custom UI texts: <config>/contexa/texts/<lang>.json (keys such as menu_dashboard, footer_quit)
+- Config diff snapshots: <config>/contexa/snapshots/
+- Skills: ~/.claude/skills or ~/.config/opencode/skills (this file's directory)
+
+## Conventions
+- After editing a tool config, tell the user to restart that tool so it picks up the change.
+- Do not hand-edit settings.json while Contexa is running unless asked; prefer the Settings tab or CLI, then restart if needed.
+- In the TUI: `e` edits the selected file, `d`/`b` manage the config diff baseline, `?` opens the help overlay.
+"##,
+    },
+    SkillTemplate {
         category: "ui",
         name: "ui-review",
         description: "Review UI code for layout, consistency and accessibility.",
@@ -2461,6 +2561,21 @@ pub fn install_category_templates(
         }
     }
     Ok((installed, skipped))
+}
+
+/// Installs the bundled `contexa-control` skill into the primary skill
+/// root when it is not there yet, so it is always present (and pinned
+/// first by `scan_skills`). Returns the install dir when it created it.
+pub fn ensure_contexa_control_skill(home: &Path) -> Option<PathBuf> {
+    let template = SKILL_CATALOG.first()?;
+    if template.name != "contexa-control" {
+        return None;
+    }
+    let root = default_skill_root(home);
+    if root.join(template.name).join("SKILL.md").is_file() {
+        return None;
+    }
+    install_skill_template(template, &root).ok()
 }
 
 /// Lowercases and slugifies a free-form skill name to `kebab-case`.
