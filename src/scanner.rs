@@ -31,29 +31,168 @@ impl ConfigEntry {
 #[derive(Debug, Clone)]
 pub struct Brand {
     pub monogram: String,
+    pub glyph: &'static str,
     pub bg: (u8, u8, u8),
     pub fg: (u8, u8, u8),
 }
 
-pub fn brand_for_tool(tool: &str) -> Brand {
-    let (monogram, bg, fg) =
-        if tool.starts_with("Claude") {
-            ("Cl", (217, 119, 87), (255, 255, 255)) // Anthropic / Claude coral
-        } else if tool.contains("Antigravity") {
-            ("An", (66, 133, 244), (255, 255, 255)) // Google blue
-        } else if tool.contains("Gemini") {
-            ("Ge", (66, 133, 244), (255, 255, 255)) // Google blue
-        } else if tool.starts_with("Codex") {
-            ("Cx", (245, 245, 245), (17, 17, 17)) // OpenAI monochrome
-        } else if tool.contains("OpenCode") {
-            ("Op", (82, 82, 91), (255, 255, 255)) // OpenCode zinc
-        } else if tool.starts_with("Aider") {
-            ("Ai", (22, 163, 74), (255, 255, 255)) // Aider green
+fn tool_initials(tool: &str) -> String {
+    let words: Vec<&str> = tool.split_whitespace().collect();
+    let initials = if words.len() == 1 {
+        words[0].chars().take(2).collect::<String>()
+    } else {
+        words
+            .iter()
+            .filter_map(|word| word.chars().next())
+            .take(2)
+            .collect()
+    };
+    if initials.is_empty() {
+        "?".to_string()
+    } else {
+        initials
+    }
+}
+
+/// How provider icons are chosen: Nerd Font codepoints, the custom
+/// Contexa PUA font (`scripts/build_custom_font.py`), or plain ASCII.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderIconsMode {
+    Nerd,
+    CustomFont,
+    Ascii,
+}
+
+impl ProviderIconsMode {
+    pub const ALL: [ProviderIconsMode; 3] = [
+        ProviderIconsMode::Nerd,
+        ProviderIconsMode::CustomFont,
+        ProviderIconsMode::Ascii,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            ProviderIconsMode::Nerd => "nerd",
+            ProviderIconsMode::CustomFont => "custom_font",
+            ProviderIconsMode::Ascii => "ascii",
+        }
+    }
+
+    pub fn from_code(code: &str) -> ProviderIconsMode {
+        match code.to_lowercase().as_str() {
+            "custom_font" | "custom" | "pua" => ProviderIconsMode::CustomFont,
+            "ascii" => ProviderIconsMode::Ascii,
+            _ => ProviderIconsMode::Nerd,
+        }
+    }
+
+    pub fn cycle(self, delta: i32) -> ProviderIconsMode {
+        let index = Self::ALL.iter().position(|m| *m == self).unwrap_or(0) as i32;
+        let len = Self::ALL.len() as i32;
+        Self::ALL[(index + delta).rem_euclid(len) as usize]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ProviderIconsMode::Nerd => "Nerd Font",
+            ProviderIconsMode::CustomFont => "Custom (PUA)",
+            ProviderIconsMode::Ascii => "ASCII",
+        }
+    }
+}
+
+/// One provider icon: a glyph (Nerd Font / custom PUA / ASCII depending on
+/// mode) plus the vendor's brand colour.
+#[derive(Debug, Clone, Copy)]
+pub struct ProviderIcon {
+    pub glyph: char,
+    pub rgb: (u8, u8, u8),
+}
+
+/// Icon for a model row, resolved from company/provider/model/tool naming
+/// (same heuristics as `company_for_model`).
+pub fn provider_icon_for(
+    company: &str,
+    provider: &str,
+    model: &str,
+    tool: &str,
+    mode: ProviderIconsMode,
+) -> ProviderIcon {
+    let p = provider.to_lowercase();
+    let m = model.to_lowercase();
+    // (ascii, nerd, custom-PUA, brand rgb)
+    let (ascii, nerd, custom, rgb): (char, char, char, (u8, u8, u8)) =
+        if p.contains("anthropic") || company == "Anthropic" || m.starts_with("claude") {
+            ('A', '\u{f06a9}', '\u{e001}', (217, 119, 87))
+        } else if p.contains("openai")
+            || company == "OpenAI"
+            || m.starts_with("gpt")
+            || m.starts_with("o1")
+            || m.starts_with("o3")
+            || m.starts_with("o4")
+            || m.contains("codex")
+        {
+            ('O', '\u{f0618}', '\u{f0618}', (16, 163, 127))
+        } else if p.contains("google") || company == "Google" || m.starts_with("gemini") {
+            ('G', '\u{f1a0}', '\u{f1a0}', (66, 133, 244))
+        } else if p.contains("meta") || company == "Meta" || m.contains("llama") {
+            ('M', '\u{f0365}', '\u{f0365}', (24, 119, 242))
+        } else if p.contains("deepseek") || company == "DeepSeek" || m.contains("deepseek") {
+            ('D', '\u{f06a9}', '\u{e002}', (77, 107, 254))
+        } else if p.contains("xai") || company == "xAI" || m.starts_with("grok") {
+            ('X', '\u{f06a9}', '\u{e003}', (255, 255, 255))
+        } else if p.contains("z.ai")
+            || p.contains("zhipu")
+            || company == "Z.AI"
+            || m.starts_with("glm")
+        {
+            ('Z', '\u{f06a9}', '\u{e004}', (124, 58, 237))
+        } else if p.contains("openrouter") || m.contains("openrouter") {
+            ('R', '\u{f06f3}', '\u{e006}', (168, 85, 247))
+        } else if p.contains("opencode") || company == "OpenCode" || tool == "OpenCode" {
+            ('>', '\u{f120}', '\u{e005}', (96, 165, 250))
+        } else if company == "MiniMax" || m.contains("minimax") {
+            ('M', '\u{f06a9}', '\u{f06a9}', (249, 115, 22))
+        } else if company == "Moonshot AI" || m.starts_with("kimi") {
+            ('K', '\u{f06a9}', '\u{f06a9}', (229, 229, 228))
+        } else if company == "Alibaba" || m.starts_with("qwen") {
+            ('Q', '\u{f06a9}', '\u{f06a9}', (255, 106, 0))
         } else {
-            ("?", (71, 85, 105), (255, 255, 255))
+            ('*', '\u{f06a9}', '\u{f06a9}', (148, 163, 184))
+        };
+    let glyph = match mode {
+        ProviderIconsMode::Nerd => nerd,
+        ProviderIconsMode::CustomFont => custom,
+        ProviderIconsMode::Ascii => ascii,
+    };
+    ProviderIcon { glyph, rgb }
+}
+
+pub fn brand_for_tool(tool: &str) -> Brand {
+    let (monogram, glyph, bg, fg) =
+        if tool.starts_with("Claude") {
+            ("Cl", "✳", (217, 119, 87), (255, 255, 255)) // Anthropic / Claude coral
+        } else if tool.contains("Antigravity") {
+            ("An", "✧", (66, 133, 244), (255, 255, 255)) // Google blue
+        } else if tool.contains("Gemini") {
+            ("Ge", "✦", (66, 133, 244), (255, 255, 255)) // Google blue
+        } else if tool.starts_with("Codex") {
+            ("Cx", "⬢", (245, 245, 245), (17, 17, 17)) // OpenAI monochrome
+        } else if tool.contains("OpenCode") {
+            ("Op", "▢", (82, 82, 91), (255, 255, 255)) // OpenCode zinc
+        } else if tool.starts_with("Aider") {
+            ("Ai", "▲", (22, 163, 74), (255, 255, 255)) // Aider green
+        } else {
+            return Brand {
+                monogram: tool_initials(tool),
+                glyph: "◆",
+                bg: (71, 85, 105),
+                fg: (255, 255, 255),
+            };
         };
     Brand {
         monogram: monogram.to_string(),
+        glyph,
         bg,
         fg,
     }
@@ -112,6 +251,9 @@ const EXTRA_HOME_SPECS: &[(&str, &str)] = &[
     ("OpenCode", ".config/opencode/opencode.jsonc"),
     ("Antigravity CLI", ".gemini/antigravity-cli/settings.json"),
     ("Aider", ".aider.conf.yaml"),
+    ("Cursor", ".cursor/mcp.json"),
+    ("Windsurf", ".codeium/windsurf/mcp_config.json"),
+    ("Continue", ".continue/config.yaml"),
 ];
 
 /// Project-local configs in the current directory — every tool reads these
@@ -218,6 +360,12 @@ pub fn scan_configs(home: &Path) -> Vec<ConfigEntry> {
             config_dir.join("Claude").join("claude_desktop_config.json"),
             false,
         );
+        push(
+            "Antigravity IDE",
+            config_dir.join("Antigravity").join("User").join("settings.json"),
+            false,
+        );
+        push("Zed", config_dir.join("Zed").join("settings.json"), false);
     }
     if let Some(xdg) = env_path("XDG_CONFIG_HOME") {
         push("OpenCode", xdg.join("opencode").join("opencode.json"), false);
@@ -2257,6 +2405,67 @@ pub fn install_category_templates(
     Ok((installed, skipped))
 }
 
+/// Lowercases and slugifies a free-form skill name to `kebab-case`.
+pub fn slugify_skill_name(raw: &str) -> Result<String, String> {
+    let mut slug = String::new();
+    let mut last_dash = false;
+    for ch in raw.trim().to_lowercase().chars() {
+        if ch.is_ascii_lowercase() || ch.is_ascii_digit() {
+            slug.push(ch);
+            last_dash = false;
+        } else if !slug.is_empty() && !last_dash {
+            slug.push('-');
+            last_dash = true;
+        }
+    }
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.len() < 2 {
+        return Err("nazwa skilla jest za krótka (min. 2 znaki)".to_string());
+    }
+    if !slug.chars().next().unwrap().is_ascii_alphabetic() {
+        return Err("nazwa skilla musi zaczynać się od litery".to_string());
+    }
+    Ok(slug)
+}
+
+/// Creates a new skill directory `<root>/<slug>/SKILL.md` with a skeleton
+/// the user can fill in (frontmatter + TODO sections). Refuses to overwrite
+/// an existing installation. Returns the skill directory path.
+pub fn create_skill_file(
+    raw_name: &str,
+    category: &str,
+    description: &str,
+    root: &Path,
+) -> Result<PathBuf, String> {
+    let slug = slugify_skill_name(raw_name)?;
+    let dir = root.join(&slug);
+    let file = dir.join("SKILL.md");
+    if file.is_file() {
+        return Err(format!(
+            "skill '{}' już istnieje w {}",
+            slug,
+            dir.display()
+        ));
+    }
+    fs::create_dir_all(&dir)
+        .map_err(|err| format!("nie można utworzyć {}: {err}", dir.display()))?;
+    let description = description.replace('\n', " ").trim().to_string();
+    let description = if description.is_empty() {
+        "TODO: describe when to use this skill.".to_string()
+    } else {
+        description
+    };
+    let content = format!(
+        "---\nname: {slug}\ndescription: {description}\ncategory: {category}\n---\n\n# {}\n\n## When to use\n\nTODO: describe the situations where an agent should load this skill.\n\n## Steps\n\n1. TODO: first concrete step.\n2. TODO: second concrete step.\n3. Verify the result (tests, commands, visible behaviour) before finishing.\n",
+        skill_title(&slug)
+    );
+    fs::write(&file, content)
+        .map_err(|err| format!("nie można zapisać {}: {err}", file.display()))?;
+    Ok(dir)
+}
+
 // --- Skill enable/disable state -------------------------------------------
 
 pub type SkillState = BTreeMap<String, bool>;
@@ -2383,6 +2592,42 @@ pub fn expand_home(raw: &str, home: &Path) -> PathBuf {
     }
 }
 
+/// Directory holding per-config content snapshots used as diff baselines.
+pub fn snapshots_dir() -> PathBuf {
+    match dirs::config_dir() {
+        Some(dir) => dir.join("contexa").join("snapshots"),
+        None => home_dir().join(".contexa").join("snapshots"),
+    }
+}
+
+fn fnv1a_hex(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+pub fn snapshot_path_for(config_path: &Path, dir: &Path) -> PathBuf {
+    dir.join(format!(
+        "{}.txt",
+        fnv1a_hex(config_path.to_string_lossy().as_bytes())
+    ))
+}
+
+pub fn load_snapshot(path: &Path) -> Option<String> {
+    fs::read_to_string(path).ok()
+}
+
+pub fn save_snapshot(path: &Path, content: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
+    }
+    fs::write(path, content).map_err(|err| format!("cannot write {}: {err}", path.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2459,6 +2704,12 @@ mod tests {
         )
         .unwrap();
         fs::write(home.join(".aider.conf.yaml"), "model: x\n").unwrap();
+        fs::create_dir_all(home.join(".cursor")).unwrap();
+        fs::write(home.join(".cursor/mcp.json"), "{}").unwrap();
+        fs::create_dir_all(home.join(".codeium/windsurf")).unwrap();
+        fs::write(home.join(".codeium/windsurf/mcp_config.json"), "{}").unwrap();
+        fs::create_dir_all(home.join(".continue")).unwrap();
+        fs::write(home.join(".continue/config.yaml"), "name: x\n").unwrap();
 
         let configs = scan_configs(&home);
         assert!(
@@ -2483,6 +2734,12 @@ mod tests {
                 .any(|c| c.tool == "Aider" && c.path.ends_with(".aider.conf.yaml")),
             "missing ~/.aider.conf.yaml in {configs:?}"
         );
+        for tool in ["Cursor", "Windsurf", "Continue"] {
+            assert!(
+                configs.iter().any(|c| c.tool == tool),
+                "missing {tool} config in {configs:?}"
+            );
+        }
 
         let _ = fs::remove_dir_all(&home);
     }
@@ -2786,6 +3043,65 @@ mod tests {
         assert_eq!(recent[0].project, "demo");
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn snapshot_roundtrip_in_temp_dir() {
+        let dir = temp_home("snapshots");
+        let config = Path::new(r"C:\Users\test\.claude\settings.json");
+        let snap = snapshot_path_for(config, &dir);
+        assert!(load_snapshot(&snap).is_none());
+        save_snapshot(&snap, "{\"a\":1}").unwrap();
+        assert_eq!(load_snapshot(&snap).as_deref(), Some("{\"a\":1}"));
+        // Different config paths map to different snapshot files.
+        let other = snapshot_path_for(Path::new(r"C:\Users\test\.codex\config.toml"), &dir);
+        assert_ne!(snap, other);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn create_skill_file_writes_skeleton_and_refuses_overwrite() {
+        assert_eq!(slugify_skill_name("My Cool Skill!").unwrap(), "my-cool-skill");
+        assert_eq!(slugify_skill_name("UI--Review").unwrap(), "ui-review");
+        assert!(slugify_skill_name("x").is_err());
+        assert!(slugify_skill_name("1abc").is_err());
+
+        let home = temp_home("skill-create");
+        let root = home.join("skills");
+        let dir = create_skill_file("My Helper", "custom", "Helps with things.", &root).unwrap();
+        assert_eq!(dir, root.join("my-helper"));
+        let text = fs::read_to_string(dir.join("SKILL.md")).unwrap();
+        assert!(text.contains("name: my-helper"), "frontmatter:\n{text}");
+        assert!(text.contains("category: custom"), "frontmatter:\n{text}");
+        assert!(text.contains("# My Helper"), "title:\n{text}");
+        assert!(create_skill_file("my helper", "custom", "", &root).is_err());
+
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn provider_icons_resolve_by_mode() {
+        let icon = |company: &str, provider: &str, model: &str, tool: &str, mode: ProviderIconsMode| {
+            provider_icon_for(company, provider, model, tool, mode)
+        };
+        // Anthropic: custom PUA in custom mode, chip in nerd mode, 'A' ascii.
+        assert_eq!(
+            icon("Anthropic", "anthropic", "claude-sonnet-4", "Claude Code", ProviderIconsMode::CustomFont).glyph,
+            '\u{e001}'
+        );
+        assert_eq!(
+            icon("Anthropic", "anthropic", "claude-sonnet-4", "Claude Code", ProviderIconsMode::Ascii).glyph,
+            'A'
+        );
+        // OpenAI brand colour regardless of mode.
+        let openai = icon("OpenAI", "openai", "gpt-5", "Codex CLI", ProviderIconsMode::Nerd);
+        assert_eq!(openai.glyph, '\u{f0618}');
+        assert_eq!(openai.rgb, (16, 163, 127));
+        // Router provider with an unknown model falls back to the chip.
+        let fallback = icon("OpenCode", "opencode", "mystery-model", "OpenCode", ProviderIconsMode::Nerd);
+        assert_eq!(fallback.glyph, '\u{f120}');
+        let unknown = icon("Unknown", "", "zzz", "", ProviderIconsMode::Nerd);
+        assert_eq!(unknown.glyph, '\u{f06a9}');
     }
 
     #[test]

@@ -12,12 +12,15 @@ use crate::scanner::{
     expand_home, find_skill_template, format_count, home_dir, install_skill_template,
     load_projects_state, load_skill_state, load_token_usage, project_tree_entries,
     quick_project_summary, read_config, read_preview, recent_files as scan_recent_files,
-    save_projects_state, save_skill_state, scan_all, skill_category_names,
-    templates_in_category, ProjectSummary, ProjectsState, RecentFile, ScanResult, SkillEntry,
+    load_snapshot, save_projects_state, save_skill_state, save_snapshot, scan_all,
+    skill_category_names, snapshot_path_for, snapshots_dir,
+    create_skill_file, provider_icon_for, slugify_skill_name, templates_in_category,
+    ProjectSummary,
+    ProviderIconsMode, ProjectsState, RecentFile, ScanResult, SkillEntry,
     SkillState, TokenTotals, TokenUsageReport, TreeEntry,
 };
 use crate::updater::ReleaseInfo;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -109,6 +112,7 @@ pub struct TokenRow {
 pub struct TokenModelRow {
     pub model: String,
     pub company: String,
+    pub provider: String,
     pub tool: String,
     pub totals: TokenTotals,
 }
@@ -120,7 +124,6 @@ pub struct DashboardStats {
     pub configs_local: usize,
     pub projects: usize,
     pub projects_rules: usize,
-    pub projects_memory: usize,
     pub skills: usize,
     pub skills_enabled: usize,
     pub tokens_total: TokenTotals,
@@ -132,6 +135,7 @@ pub enum InputKind {
     AddProject,
     InstallSkillCategory,
     InstallSkillName(String),
+    CreateSkillName,
 }
 
 /// UI language, chosen on the welcome screen / in Settings.
@@ -560,6 +564,8 @@ pub struct Strings {
     pub month_abbr: [&'static str; 12],
     pub settings_welcome: &'static str,
     pub settings_autoupdate: &'static str,
+    pub settings_provider_icons: &'static str,
+    pub input_create_skill: &'static str,
     pub settings_hint: &'static str,
     pub menu_recent: &'static str,
     pub settings_shortcuts: &'static str,
@@ -571,10 +577,14 @@ pub struct Strings {
     pub recent_hours: &'static str,
     pub recent_days: &'static str,
     pub recent_empty: &'static str,
+    pub diff_no_changes: &'static str,
+    pub diff_baseline_saved: &'static str,
+    pub diff_too_large: &'static str,
     pub help_title: &'static str,
     pub help_text: &'static str,
     pub notice_removed: &'static str,
     pub notice_installed: &'static str,
+    pub notice_created: &'static str,
     pub editor_prefix: &'static str,
     pub empty_projects: &'static str,
     pub empty_skills: &'static str,
@@ -686,6 +696,8 @@ const STRINGS_EN: Strings = Strings {
     month_abbr: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
     settings_welcome: "Show welcome screen again",
     settings_autoupdate: "Auto-update",
+    settings_provider_icons: "Provider icons",
+    input_create_skill: "New skill name: ",
     settings_hint: "↑↓ select · ←/→ change · Enter open welcome screen",
     menu_recent: "Recent",
     settings_shortcuts: "Shortcuts: 1-6 sections · ? help · Ctrl+R refresh · h/l pane",
@@ -697,10 +709,14 @@ const STRINGS_EN: Strings = Strings {
     recent_hours: "{} h ago",
     recent_days: "{} d ago",
     recent_empty: "No recent file changes in projects (last 30 days).\n\nChanges appear here after AI tools or you modify files in a project. Press r to rescan.",
+    diff_no_changes: "No changes since the saved snapshot (b — save current as baseline).",
+    diff_baseline_saved: "Saved current content as the diff baseline",
+    diff_too_large: "File too large for a line diff — showing raw content instead.",
     help_title: " Help — connecting Contexa to AI ",
     help_text: "CONNECTING CONTEXA WITH AI — SHORTCUT\n(space / PgDn scrolls · Esc, q or ? closes)\n\n1) AI drives Contexa from the terminal — CLI mode (JSON for agents):\n  contexa status --json          contexa tokens --period week --json\n  contexa configs --json         contexa projects --json\n  contexa skills --json          contexa skills catalog\n  contexa skill install ui/ui-review\n  contexa skill toggle ui-review --off\n  contexa project add <path>     contexa project remove <name|path>\n  contexa edit-config opencode   (with --json: only prints the file path)\n  Tip: add the folder with contexa.exe to PATH so the command works everywhere.\n\n2) You edit tool configs in Contexa:\n  e — opens the selected config in your editor ($VISUAL / $EDITOR / Notepad).\n  After saving, Contexa rescans the file (broken JSON is flagged).\n\n3) Skills ready for AI:\n  i — installs a bundled skill by category (ui, usage, code, debug, docs, git)\n  into ~/.claude/skills or ~/.config/opencode/skills; AI tools pick it up automatically.\n  Space toggles a skill on/off (remembered between runs).\n\n4) Projects:\n  a — add a directory, x — remove the selected project (saved in the registry).\n  Contexa shows rules.md / AGENTS.md and project memory — agents read the same files.\n\n5) Everything local: no network, no telemetry; token logs are read-only.\n\nFull tutorial: README.md, “Connecting Contexa to AI” section.",
     notice_removed: "Removed project {}",
     notice_installed: "Installed skill {}",
+    notice_created: "Created skill {}",
     editor_prefix: "Editor",
     empty_projects: "No projects found. Press r to rescan after adding one.",
     empty_skills: "No local skills found. Press r to rescan.",
@@ -812,6 +828,8 @@ const STRINGS_PL: Strings = Strings {
     month_abbr: ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"],
     settings_welcome: "Pokaż ekran powitalny ponownie",
     settings_autoupdate: "Auto-aktualizacje",
+    settings_provider_icons: "Ikony dostawców",
+    input_create_skill: "Nazwa nowego skilla: ",
     settings_hint: "↑↓ wybór · ←/→ zmień · Enter otwórz ekran powitalny",
     menu_recent: "Ostatnie",
     settings_shortcuts: "Skróty: 1-6 sekcje · ? pomoc · Ctrl+R odśwież · h/l panel",
@@ -823,10 +841,14 @@ const STRINGS_PL: Strings = Strings {
     recent_hours: "{} godz. temu",
     recent_days: "{} dni temu",
     recent_empty: "Brak ostatnich zmian w plikach projektów (ostatnie 30 dni).\n\nZmiany pojawią się tutaj po tym, jak narzędzia AI lub Ty zmodyfikujecie pliki w projekcie. Naciśnij r, aby przeskanować ponownie.",
+    diff_no_changes: "Brak zmian względem zapisanej migawki (b — zapisz bieżącą jako bazę).",
+    diff_baseline_saved: "Zapisano bieżącą zawartość jako bazę diffu",
+    diff_too_large: "Plik za duży na diff liniowy — pokazuję surową zawartość.",
     help_title: " Pomoc — jak połączyć Contexa z AI ",
     help_text: "POŁĄCZENIE CONTEKSTA Z AI — SKRÓT\n(space / PgDn przewija · Esc, q lub ? zamyka)\n\n1) AI steruje Contexą z terminala — tryb CLI (JSON dla agentów):\n  contexa status --json          contexa tokens --period week --json\n  contexa configs --json         contexa projects --json\n  contexa skills --json          contexa skills catalog\n  contexa skill install ui/ui-review\n  contexa skill toggle ui-review --off\n  contexa project add <ścieżka>  contexa project remove <nazwa|ścieżka>\n  contexa edit-config opencode   (z --json: tylko wypisuje ścieżkę pliku)\n  Wskazówka: dodaj folder z contexa.exe do PATH, aby polecenie działało wszędzie.\n\n2) Ty edytujesz configi narzędzi w Contexie:\n  e — otwiera wybrany config w edytorze ($VISUAL / $EDITOR / Notepad).\n  Po zapisaniu Contexa skanuje plik ponownie (błędny JSON jest oznaczany).\n\n3) Skille — gotowe do użycia przez AI:\n  i — instaluje skill z katalogu wg kategorii (ui, usage, code, debug, docs, git)\n  do ~/.claude/skills lub ~/.config/opencode/skills; narzędzia AI wykryją go same.\n  Spacja włącza/wyłącza skill (stan pamiętany między uruchomieniami).\n\n4) Projekty:\n  a — dodaje katalog, x — usuwa zaznaczony projekt (zapisane w rejestrze).\n  Contexa pokazuje rules.md / AGENTS.md i pamięć kontekstową projektu — agent przeczyta te same pliki.\n\n5) Wszystko lokalnie: bez sieci i telemetrii; logi tokenów są tylko odczytywane.\n\nPełny tutorial: README.md, sekcja „Połączenie Contexa z AI — tutorial”.",
     notice_removed: "Usunięto projekt {}",
     notice_installed: "Zainstalowano skill {}",
+    notice_created: "Utworzono skill {}",
     editor_prefix: "Edytor",
     empty_projects: "Nie znaleziono projektów. Naciśnij r, aby przeskanować ponownie po dodaniu projektu.",
     empty_skills: "Nie znaleziono lokalnych skilli. Naciśnij r, aby przeskanować ponownie.",
@@ -938,6 +960,8 @@ const STRINGS_ES: Strings = Strings {
     month_abbr: ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"],
     settings_welcome: "Mostrar pantalla de bienvenida otra vez",
     settings_autoupdate: "Actualización automática",
+    settings_provider_icons: "Iconos de proveedores",
+    input_create_skill: "Nombre de la nueva habilidad: ",
     settings_hint: "↑↓ elegir · ←/→ cambiar · Enter abrir bienvenida",
     menu_recent: "Recientes",
     settings_shortcuts: "Atajos: 1-6 secciones · ? ayuda · Ctrl+R actualizar · h/l panel",
@@ -949,10 +973,14 @@ const STRINGS_ES: Strings = Strings {
     recent_hours: "hace {} h",
     recent_days: "hace {} días",
     recent_empty: "Sin cambios recientes en archivos de proyectos (últimos 30 días).\n\nLos cambios aparecerán aquí tras modificar archivos con herramientas IA o tú. Pulsa r para volver a escanear.",
+    diff_no_changes: "Sin cambios desde la instantánea guardada (b — guardar actual como base).",
+    diff_baseline_saved: "Contenido actual guardado como base del diff",
+    diff_too_large: "Archivo demasiado grande para un diff por líneas — se muestra el contenido sin procesar.",
     help_title: " Ayuda — conectar Contexa con IA ",
     help_text: "CONECTAR CONTEXA CON IA — RESUMEN\n(space / PgDn desplaza · Esc, q o ? cierra)\n\n1) La IA controla Contexa desde la terminal — modo CLI (JSON para agentes):\n  contexa status --json          contexa tokens --period week --json\n  contexa configs --json         contexa projects --json\n  contexa skills --json          contexa skills catalog\n  contexa skill install ui/ui-review\n  contexa skill toggle ui-review --off\n  contexa project add <ruta>     contexa project remove <nombre|ruta>\n  contexa edit-config opencode   (con --json: solo imprime la ruta del archivo)\n  Consejo: añade la carpeta con contexa.exe al PATH para usar el comando en todas partes.\n\n2) Editas los configs de las herramientas en Contexa:\n  e — abre el config seleccionado en tu editor ($VISUAL / $EDITOR / Bloc de notas).\n  Al guardar, Contexa vuelve a escanear el archivo (JSON roto queda marcado).\n\n3) Habilidades listas para la IA:\n  i — instala una habilidad del catálogo por categoría (ui, usage, code, debug, docs, git)\n  en ~/.claude/skills o ~/.config/opencode/skills; las herramientas IA la detectan solas.\n  Espacio activa/desactiva una habilidad (se recuerda entre sesiones).\n\n4) Proyectos:\n  a — añade un directorio, x — elimina el proyecto seleccionado (guardado en el registro).\n  Contexa muestra rules.md / AGENTS.md y la memoria del proyecto — el agente lee los mismos archivos.\n\n5) Todo local: sin red ni telemetría; los registros de tokens son de solo lectura.\n\nTutorial completo: README.md, sección «Conectar Contexa con IA».",
     notice_removed: "Proyecto eliminado {}",
     notice_installed: "Habilidad instalada {}",
+    notice_created: "Habilidad creada {}",
     editor_prefix: "Editor",
     empty_projects: "No se encontraron proyectos. Pulsa r para volver a escanear tras añadir uno.",
     empty_skills: "No se encontraron habilidades locales. Pulsa r para volver a escanear.",
@@ -1064,6 +1092,8 @@ const STRINGS_DE: Strings = Strings {
     month_abbr: ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"],
     settings_welcome: "Willkommensbildschirm erneut zeigen",
     settings_autoupdate: "Auto-Update",
+    settings_provider_icons: "Anbieter-Symbole",
+    input_create_skill: "Name des neuen Skills: ",
     settings_hint: "↑↓ wählen · ←/→ ändern · Enter Willkommensbildschirm öffnen",
     menu_recent: "Zuletzt",
     settings_shortcuts: "Tasten: 1-6 Bereiche · ? Hilfe · Ctrl+R aktualisieren · h/l Panel",
@@ -1075,11 +1105,15 @@ const STRINGS_DE: Strings = Strings {
     recent_hours: "vor {} Std.",
     recent_days: "vor {} Tagen",
     recent_empty: "Keine aktuellen Dateänderungen in Projekten (letzte 30 Tage).\n\nÄnderungen erscheinen hier, nachdem KI-Tools oder du Dateien in einem Projekt geändert hast. Drücke r zum erneuten Scannen.",
+    diff_no_changes: "Keine Änderungen seit dem gespeicherten Schnappschuss (b — aktuellen Stand speichern).",
+    diff_baseline_saved: "Aktueller Inhalt als Diff-Basis gespeichert",
+    diff_too_large: "Datei zu groß für einen Zeilen-Diff — Rohinhalt wird gezeigt.",
     
     help_title: " Hilfe — Contexa mit KI verbinden ",
     help_text: "CONTEXA MIT KI VERBINDEN — KURZANLEITUNG\n(space / PgDn scrollt · Esc, q oder ? schließt)\n\n1) KI steuert Contexa vom Terminal — CLI-Modus (JSON für Agenten):\n  contexa status --json          contexa tokens --period week --json\n  contexa configs --json         contexa projects --json\n  contexa skills --json          contexa skills catalog\n  contexa skill install ui/ui-review\n  contexa skill toggle ui-review --off\n  contexa project add <pfad>     contexa project remove <name|pfad>\n  contexa edit-config opencode   (mit --json: gibt nur den Dateipfad aus)\n  Tipp: Füge den Ordner mit contexa.exe zum PATH hinzu, damit der Befehl überall funktioniert.\n\n2) Du bearbeitest Tool-Configs in Contexa:\n  e — öffnet die gewählte Config in deinem Editor ($VISUAL / $EDITOR / Notepad).\n  Nach dem Speichern scannt Contexa die Datei erneut (kaputtes JSON wird markiert).\n\n3) Skills bereit für KI:\n  i — installiert einen gebündelten Skill nach Kategorie (ui, usage, code, debug, docs, git)\n  nach ~/.claude/skills oder ~/.config/opencode/skills; KI-Tools erkennen ihn automatisch.\n  Leertaste schaltet einen Skill ein/aus (zwischen Starts gespeichert).\n\n4) Projekte:\n  a — fügt ein Verzeichnis hinzu, x — entfernt das gewählte Projekt (in der Registry gespeichert).\n  Contexa zeigt rules.md / AGENTS.md und Projektspeicher — Agenten lesen dieselben Dateien.\n\n5) Alles lokal: kein Netzwerk, keine Telemetrie; Token-Logs werden nur gelesen.\n\nVollständige Anleitung: README.md, Abschnitt „Contexa mit KI verbinden“.",
     notice_removed: "Projekt entfernt: {}",
     notice_installed: "Skill installiert: {}",
+    notice_created: "Skill erstellt: {}",
     editor_prefix: "Editor",
     empty_projects: "Keine Projekte gefunden. Drücke r, um nach dem Hinzufügen erneut zu scannen.",
     empty_skills: "Keine lokalen Skills gefunden. Drücke r, um erneut zu scannen.",
@@ -1191,6 +1225,8 @@ const STRINGS_FR: Strings = Strings {
     month_abbr: ["jan", "fév", "mar", "avr", "mai", "jun", "jui", "aoû", "sep", "oct", "nov", "déc"],
     settings_welcome: "Réafficher l’écran de bienvenue",
     settings_autoupdate: "Mise à jour automatique",
+    settings_provider_icons: "Icônes des fournisseurs",
+    input_create_skill: "Nom du nouveau skill : ",
     settings_hint: "↑↓ choisir · ←/→ changer · Entrée ouvrir l’accueil",
     menu_recent: "Récents",
     settings_shortcuts: "Raccourcis : 1-6 sections · ? aide · Ctrl+R actualiser · h/l panneau",
@@ -1202,10 +1238,14 @@ const STRINGS_FR: Strings = Strings {
     recent_hours: "il y a {} h",
     recent_days: "il y a {} j",
     recent_empty: "Aucune modification récente dans les fichiers de projets (30 derniers jours).\n\nLes modifications apparaîtront ici après que des outils IA ou vous aurez modifié des fichiers d’un projet. Appuyez sur r pour rescanner.",
+    diff_no_changes: "Aucune modification depuis l’instantané enregistré (b — enregistrer l’actuel comme base).",
+    diff_baseline_saved: "Contenu actuel enregistré comme base du diff",
+    diff_too_large: "Fichier trop grand pour un diff par lignes — contenu brut affiché.",
     help_title: " Aide — connecter Contexa à l’IA ",
     help_text: "CONNECTER CONTEXA À L’IA — RACCOURCI\n(space / PgDn fait défiler · Échap, q ou ? ferme)\n\n1) L’IA pilote Contexa depuis le terminal — mode CLI (JSON pour les agents) :\n  contexa status --json          contexa tokens --period week --json\n  contexa configs --json         contexa projects --json\n  contexa skills --json          contexa skills catalog\n  contexa skill install ui/ui-review\n  contexa skill toggle ui-review --off\n  contexa project add <chemin>   contexa project remove <nom|chemin>\n  contexa edit-config opencode   (avec --json : affiche seulement le chemin du fichier)\n  Astuce : ajoutez le dossier contenant contexa.exe au PATH pour utiliser la commande partout.\n\n2) Vous modifiez les configs des outils dans Contexa :\n  e — ouvre le config sélectionné dans votre éditeur ($VISUAL / $EDITOR / Bloc-notes).\n  Après enregistrement, Contexa rescanne le fichier (JSON cassé signalé).\n\n3) Compétences prêtes pour l’IA :\n  i — installe une compétence du catalogue par catégorie (ui, usage, code, debug, docs, git)\n  dans ~/.claude/skills ou ~/.config/opencode/skills ; les outils IA la détecteront automatiquement.\n  Espace active/désactive une compétence (mémorisé entre les lancements).\n\n4) Projets :\n  a — ajoute un répertoire, x — supprime le projet sélectionné (enregistré dans le registre).\n  Contexa montre rules.md / AGENTS.md et la mémoire du projet — l’agent lit les mêmes fichiers.\n\n5) Tout en local : pas de réseau ni de télémétrie ; les journaux de tokens sont en lecture seule.\n\nTutoriel complet : README.md, section « Connecter Contexa à l’IA ».",
     notice_removed: "Projet supprimé : {}",
     notice_installed: "Compétence installée : {}",
+    notice_created: "Compétence créée : {}",
     editor_prefix: "Éditeur",
     empty_projects: "Aucun projet trouvé. Appuyez sur r pour rescanner après en avoir ajouté un.",
     empty_skills: "Aucune compétence locale trouvée. Appuyez sur r pour rescanner.",
@@ -1272,9 +1312,16 @@ pub struct App {
     pub welcome_theme_index: usize,
     pub settings_index: usize,
     pub auto_update: bool,
+    pub provider_icons: ProviderIconsMode,
     pub update_available: Option<ReleaseInfo>,
     update_rx: Option<std::sync::mpsc::Receiver<Result<ReleaseInfo, String>>>,
     pending_install: Option<ReleaseInfo>,
+    /// Config pane shows the snapshot diff instead of raw content.
+    pub config_diff_view: bool,
+    pub config_diff_lines: Vec<Line<'static>>,
+    /// Animation frame counter (welcome spinner), advanced by the event
+    /// loop's timed ticks while the welcome screen is visible.
+    pub anim_tick: u64,
     home: PathBuf,
     cwd: PathBuf,
 }
@@ -1286,7 +1333,7 @@ impl App {
         apply_skill_state(&mut scan.skills, &skill_state);
         let projects_state = load_projects_state();
         apply_projects_state(&mut scan, &projects_state);
-        let (lang, theme, first_run, auto_update) = load_settings();
+        let (lang, theme, first_run, auto_update, provider_icons) = load_settings();
         let mut app = Self {
             scan,
             menu_items: Vec::new(),
@@ -1321,9 +1368,13 @@ impl App {
             welcome_theme_index: theme.index(),
             settings_index: 0,
             auto_update,
+            provider_icons,
             update_available: None,
             update_rx: None,
             pending_install: None,
+            config_diff_view: false,
+            config_diff_lines: Vec::new(),
+            anim_tick: 0,
             recent_files: None,
             recent_index: 0,
             detail_lines: Vec::new(),
@@ -1493,7 +1544,7 @@ impl App {
                     self.refresh_content();
                 }
                 MenuItem::Settings => {
-                    self.settings_index = step_index(self.settings_index, delta, 5);
+                    self.settings_index = step_index(self.settings_index, delta, 6);
                 }
                 _ => {
                     self.scroll = step_scroll(self.scroll, delta);
@@ -1652,6 +1703,12 @@ impl App {
         }
     }
 
+    pub fn begin_create_skill(&mut self) {
+        if self.selected_item() == MenuItem::Skills {
+            self.begin_input(InputKind::CreateSkillName);
+        }
+    }
+
     pub fn begin_install_skill(&mut self) {
         if self.selected_item() == MenuItem::Skills {
             self.begin_input(InputKind::InstallSkillCategory);
@@ -1682,6 +1739,9 @@ impl App {
             None => None,
             Some(InputKind::AddProject) => {
                 Some(self.lang.strings().input_add_project.to_string())
+            }
+            Some(InputKind::CreateSkillName) => {
+                Some(self.lang.strings().input_create_skill.to_string())
             }
             Some(InputKind::InstallSkillCategory) => Some(format!(
                 "{} [{}]: ",
@@ -1737,6 +1797,7 @@ impl App {
                 }
             }
             InputKind::InstallSkillName(_) => self.install_skill_by_name(&value).map(|_| ()),
+            InputKind::CreateSkillName => self.create_skill_from_name(&value).map(|_| ()),
         };
         match result {
             Ok(()) => self.cancel_input(),
@@ -1913,6 +1974,37 @@ impl App {
         Ok(self.scan.skills[index].clone())
     }
 
+    /// Creates a brand-new skill from a typed name (slugified), selects it
+    /// and queues its SKILL.md for editing in the external editor.
+    pub fn create_skill_from_name(&mut self, name: &str) -> Result<PathBuf, String> {
+        let slug = slugify_skill_name(name)?;
+        let root = default_skill_root(&self.home);
+        let dir = create_skill_file(
+            &slug,
+            "custom",
+            "TODO: describe when to use this skill.",
+            &root,
+        )?;
+        let file = dir.join("SKILL.md");
+        self.refresh();
+        if let Some(index) = self
+            .scan
+            .skills
+            .iter()
+            .position(|skill| skill.name.eq_ignore_ascii_case(&slug))
+        {
+            self.skill_index = index;
+            self.detail_scroll = 0;
+            self.refresh_content();
+        }
+        self.notice = Some(tpl(
+            self.lang.strings().notice_created,
+            std::slice::from_ref(&slug),
+        ));
+        self.pending_edit = Some(file.clone());
+        Ok(file)
+    }
+
     pub fn install_skill_by_name(&mut self, name: &str) -> Result<PathBuf, String> {
         let template = find_skill_template(name)?;
         let installed = install_skill_template(template, &default_skill_root(&self.home))?;
@@ -2023,6 +2115,9 @@ impl App {
                     company: info
                         .map(|info| info.company.clone())
                         .unwrap_or_else(|| "Unknown".to_string()),
+                    provider: info
+                        .map(|info| info.provider.clone())
+                        .unwrap_or_default(),
                     tool: info.map(|info| info.tool.clone()).unwrap_or_default(),
                     totals,
                 })
@@ -2052,12 +2147,6 @@ impl App {
             configs_local: self.scan.configs.iter().filter(|c| c.local).count(),
             projects: self.scan.projects.len(),
             projects_rules: self.scan.projects.iter().filter(|p| p.rules.is_some()).count(),
-            projects_memory: self
-                .scan
-                .projects
-                .iter()
-                .filter(|p| p.context.is_some())
-                .count(),
             skills: self.scan.skills.len(),
             skills_enabled: self.scan.skills.iter().filter(|s| s.enabled).count(),
             tokens_total,
@@ -2091,6 +2180,7 @@ impl App {
             lang: self.lang.code().to_string(),
             theme: self.theme.code().to_string(),
             auto_update: self.auto_update,
+            provider_icons: self.provider_icons.code().to_string(),
         };
         if let Ok(text) = serde_json::to_string_pretty(&file) {
             let _ = std::fs::write(&path, text);
@@ -2158,6 +2248,10 @@ impl App {
                 if self.auto_update {
                     self.begin_update_check();
                 }
+            }
+            5 => {
+                self.provider_icons = self.provider_icons.cycle(delta);
+                self.save_settings();
             }
             _ => {}
         }
@@ -2411,6 +2505,128 @@ impl App {
         self.pending_install.take()
     }
 
+    // --- Config diff (snapshot baseline) & recent git diff --------------------
+
+    /// `d` key: in Configs toggles the snapshot diff, in Tokens jumps to
+    /// the day period.
+    pub fn press_d(&mut self) {
+        match self.selected_item() {
+            MenuItem::Config(_) => {
+                self.config_diff_view = !self.config_diff_view;
+                self.scroll = 0;
+                self.refresh_content();
+            }
+            MenuItem::Tokens => self.set_token_period(TokenPeriod::Day),
+            _ => {}
+        }
+    }
+
+    /// `b` key: saves the current config content as the diff baseline.
+    pub fn save_config_baseline(&mut self) {
+        if let MenuItem::Config(index) = self.selected_item() {
+            if let Some(config) = self.scan.configs.get(index).cloned() {
+                let content = read_config(&config.path);
+                let snap = snapshot_path_for(&config.path, &snapshots_dir());
+                if save_snapshot(&snap, &content).is_ok() {
+                    self.notice = Some(self.lang.strings().diff_baseline_saved.to_string());
+                }
+                self.refresh_content();
+            }
+        }
+    }
+
+    fn recent_detail_lines(&self) -> Vec<Line<'static>> {
+        let plain = self.recent_detail_text();
+        let mut lines: Vec<Line<'static>> = plain
+            .lines()
+            .map(|line| Line::from(line.to_string()))
+            .collect();
+        if let Some(file) = self.selected_recent().cloned() {
+            let diff = self.git_diff_lines(&file);
+            if !diff.is_empty() {
+                lines.push(Line::raw(""));
+                lines.push(Line::from(Span::styled(
+                    "git diff",
+                    Style::default().add_modifier(Modifier::BOLD),
+                )));
+                lines.extend(diff);
+            }
+        }
+        lines
+    }
+
+    /// Coloured `git diff` for a recently changed file inside a git
+    /// project (untracked files are shown as all-additions).
+    fn git_diff_lines(&self, file: &RecentFile) -> Vec<Line<'static>> {
+        let Some(project) = self
+            .scan
+            .projects
+            .iter()
+            .filter(|project| file.path.starts_with(&project.path))
+            .max_by_key(|project| project.path.components().count())
+            .cloned()
+        else {
+            return Vec::new();
+        };
+        let Ok(rel) = file.path.strip_prefix(&project.path) else {
+            return Vec::new();
+        };
+        let rel_str = rel.to_string_lossy().into_owned();
+        let run_git = |args: &[&str]| -> Option<String> {
+            let output = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&project.path)
+                .args(args)
+                .output()
+                .ok()?;
+            if !output.status.success() {
+                return None;
+            }
+            Some(String::from_utf8_lossy(&output.stdout).into_owned())
+        };
+
+        let diff_text = run_git(&["diff", "--unified=3", "HEAD", "--", &rel_str])
+            .unwrap_or_default();
+        if diff_text.trim().is_empty() {
+            let status = run_git(&["status", "--porcelain", "--", &rel_str])
+                .unwrap_or_default();
+            if !status.starts_with("??") {
+                return Vec::new();
+            }
+            let content = read_preview(&file.path, 64 * 1024);
+            return content
+                .lines()
+                .take(200)
+                .map(|line| {
+                    Line::from(Span::styled(
+                        format!("+ {line}"),
+                        Style::default().fg(Color::Green),
+                    ))
+                })
+                .collect();
+        }
+        diff_text
+            .lines()
+            .take(400)
+            .map(|line| {
+                let style = if line.starts_with('+') && !line.starts_with("+++") {
+                    Style::default().fg(Color::Green)
+                } else if line.starts_with('-') && !line.starts_with("---") {
+                    Style::default().fg(Color::Red)
+                } else if line.starts_with("@@") {
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD)
+                } else if line.starts_with("diff --git") || line.starts_with("index ") {
+                    Style::default().add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(self.theme.palette().dim)
+                };
+                Line::from(Span::styled(line.to_string(), style))
+            })
+            .collect()
+    }
+
     pub(crate) fn refresh_content(&mut self) {
         let s = self.lang.strings();
         self.clamp_indices();
@@ -2422,6 +2638,21 @@ impl App {
             }
             MenuItem::Config(index) => match self.scan.configs.get(index) {
                 Some(config) => {
+                    let content = read_config(&config.path);
+                    let snap_path = snapshot_path_for(&config.path, &snapshots_dir());
+                    if load_snapshot(&snap_path).is_none() {
+                        let _ = save_snapshot(&snap_path, &content);
+                    }
+                    if self.config_diff_view {
+                        let baseline = load_snapshot(&snap_path).unwrap_or_default();
+                        self.config_diff_lines = build_diff_lines(
+                            &baseline,
+                            &content,
+                            &config.path.display().to_string(),
+                            self.lang,
+                            self.theme.palette(),
+                        );
+                    }
                     let warning =
                         if is_json_config(&config.path) && json_is_invalid(&config.path) {
                             format!(
@@ -2437,7 +2668,7 @@ impl App {
                         config.path.display(),
                         "─".repeat(40),
                         warning,
-                        read_config(&config.path)
+                        content
                     )
                 }
                 None => String::new(),
@@ -2461,7 +2692,9 @@ impl App {
             MenuItem::Skills => self.skill_detail_text(),
             MenuItem::Recent => {
                 self.ensure_recent();
-                self.recent_detail_text()
+                let plain = self.recent_detail_text();
+                self.detail_lines = self.recent_detail_lines();
+                plain
             }
             _ => String::new(),
         };
@@ -2661,12 +2894,26 @@ impl App {
                     if !models.is_empty() {
                         out.push_str(&format!("  {}:\n", s.dash_top_models));
                         for (key, totals) in models.iter().take(3) {
-                            let (model, company) = match report.model_info.get(*key) {
-                                Some(info) => (info.model.as_str(), info.company.as_str()),
-                                None => (key.as_str(), "Unknown"),
-                            };
+                            let (model, company, provider, tool) =
+                                match report.model_info.get(*key) {
+                                    Some(info) => (
+                                        info.model.as_str(),
+                                        info.company.as_str(),
+                                        info.provider.as_str(),
+                                        info.tool.as_str(),
+                                    ),
+                                    None => (key.as_str(), "Unknown", "", ""),
+                                };
+                            let icon = provider_icon_for(
+                                company,
+                                provider,
+                                model,
+                                tool,
+                                self.provider_icons,
+                            );
                             out.push_str(&format!(
-                                "    {model} ({company}) — {}\n",
+                                "    {} {model} ({company}) — {}\n",
+                                icon.glyph,
                                 format_count(totals.total())
                             ));
                         }
@@ -2950,12 +3197,18 @@ fn default_true() -> bool {
     true
 }
 
+fn default_provider_icons() -> String {
+    "nerd".to_string()
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct SettingsFile {
     lang: String,
     theme: String,
     #[serde(default = "default_true")]
     auto_update: bool,
+    #[serde(default = "default_provider_icons")]
+    provider_icons: String,
 }
 
 fn settings_path() -> PathBuf {
@@ -2965,7 +3218,7 @@ fn settings_path() -> PathBuf {
     }
 }
 
-fn load_settings() -> (Lang, Theme, bool, bool) {
+fn load_settings() -> (Lang, Theme, bool, bool, ProviderIconsMode) {
     match std::fs::read_to_string(settings_path()) {
         Ok(text) => match serde_json::from_str::<SettingsFile>(&text) {
             Ok(file) => (
@@ -2973,10 +3226,11 @@ fn load_settings() -> (Lang, Theme, bool, bool) {
                 Theme::from_code(&file.theme),
                 false,
                 file.auto_update,
+                ProviderIconsMode::from_code(&file.provider_icons),
             ),
-            Err(_) => (Lang::En, Theme::Midnight, false, true),
+            Err(_) => (Lang::En, Theme::Midnight, false, true, ProviderIconsMode::Nerd),
         },
-        Err(_) => (Lang::En, Theme::Midnight, true, true),
+        Err(_) => (Lang::En, Theme::Midnight, true, true, ProviderIconsMode::Nerd),
     }
 }
 
@@ -3018,6 +3272,137 @@ fn format_datetime_ms(ms: i64) -> String {
     let tod = ms.rem_euclid(86_400_000) / 1000;
     let (y, m, d) = civil_from_days(days);
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", tod / 3600, (tod / 60) % 60)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum DiffOp {
+    Context { old: usize, new: usize, text: String },
+    Removed { old: usize, text: String },
+    Added { new: usize, text: String },
+}
+
+/// Line-based LCS diff. Callers must bound the input sizes first
+/// (`build_diff_lines` refuses very large products).
+fn line_diff(old: &[&str], new: &[&str]) -> Vec<DiffOp> {
+    let (n, m) = (old.len(), new.len());
+    // dp[i][j] = LCS length of old[i..] and new[j..]
+    let mut dp = vec![vec![0u32; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            dp[i][j] = if old[i] == new[j] {
+                dp[i + 1][j + 1] + 1
+            } else {
+                dp[i + 1][j].max(dp[i][j + 1])
+            };
+        }
+    }
+    let mut ops = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if old[i] == new[j] {
+            ops.push(DiffOp::Context {
+                old: i + 1,
+                new: j + 1,
+                text: old[i].to_string(),
+            });
+            i += 1;
+            j += 1;
+        } else if dp[i + 1][j] >= dp[i][j + 1] {
+            ops.push(DiffOp::Removed {
+                old: i + 1,
+                text: old[i].to_string(),
+            });
+            i += 1;
+        } else {
+            ops.push(DiffOp::Added {
+                new: j + 1,
+                text: new[j].to_string(),
+            });
+            j += 1;
+        }
+    }
+    while i < n {
+        ops.push(DiffOp::Removed {
+            old: i + 1,
+            text: old[i].to_string(),
+        });
+        i += 1;
+    }
+    while j < m {
+        ops.push(DiffOp::Added {
+            new: j + 1,
+            text: new[j].to_string(),
+        });
+        j += 1;
+    }
+    ops
+}
+
+/// Coloured unified-style diff lines (with old/new line numbers) of a
+/// config snapshot baseline against its current content.
+fn build_diff_lines(
+    baseline: &str,
+    current: &str,
+    display_path: &str,
+    lang: Lang,
+    pal: ThemePalette,
+) -> Vec<Line<'static>> {
+    let s = lang.strings();
+    let old_lines: Vec<&str> = baseline.lines().collect();
+    let new_lines: Vec<&str> = current.lines().collect();
+    if old_lines.len().saturating_mul(new_lines.len()) > 2_000_000 {
+        return vec![
+            Line::from(Span::styled(
+                s.diff_too_large.to_string(),
+                Style::default().fg(pal.dim),
+            )),
+            Line::from(Span::styled(
+                display_path.to_string(),
+                Style::default().fg(pal.dim),
+            )),
+        ];
+    }
+    let ops = line_diff(&old_lines, &new_lines);
+    let added = ops.iter().filter(|op| matches!(op, DiffOp::Added { .. })).count();
+    let removed = ops
+        .iter()
+        .filter(|op| matches!(op, DiffOp::Removed { .. }))
+        .count();
+
+    let mut lines = vec![
+        Line::from(Span::styled(
+            format!("--- {display_path} (snapshot)"),
+            Style::default().fg(Color::Red),
+        )),
+        Line::from(Span::styled(
+            format!("+++ {display_path} (+{added} −{removed})"),
+            Style::default().fg(Color::Green),
+        )),
+    ];
+    if added == 0 && removed == 0 {
+        lines.push(Line::from(Span::styled(
+            s.diff_no_changes.to_string(),
+            Style::default().fg(pal.dim),
+        )));
+        return lines;
+    }
+    for op in &ops {
+        lines.push(match op {
+            DiffOp::Context { old, new, text } => Line::from(Span::styled(
+                format!("{old:>4} {new:>4}   {text}"),
+                Style::default().fg(pal.dim),
+            )),
+            DiffOp::Removed { old, text } => Line::from(Span::styled(
+                format!("{old:>4}      - {text}"),
+                Style::default().fg(Color::Red),
+            )),
+            DiffOp::Added { new, text } => Line::from(Span::styled(
+                format!("     {new:>4} + {text}"),
+                Style::default().fg(Color::Green),
+            )),
+        });
+    }
+    lines
 }
 
 fn clamp_index(index: usize, len: usize) -> usize {
@@ -3266,6 +3651,7 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].model, "claude-sonnet-4");
         assert_eq!(rows[0].company, "Anthropic");
+        assert_eq!(rows[0].provider, "anthropic");
         assert_eq!(rows[0].totals.input, 150);
         assert_eq!(rows[1].company, "OpenAI");
         assert_eq!(rows[1].tool, "Codex CLI");
@@ -3289,6 +3675,108 @@ mod tests {
             assert_eq!(s.weekday_labels.len(), 7);
             assert_eq!(s.month_abbr.len(), 12);
         }
+    }
+
+    #[test]
+    fn line_diff_marks_added_and_removed() {
+        let ops = line_diff(&["a", "b", "c"], &["a", "x", "c", "d"]);
+        assert_eq!(
+            ops,
+            vec![
+                DiffOp::Context {
+                    old: 1,
+                    new: 1,
+                    text: "a".to_string()
+                },
+                DiffOp::Removed {
+                    old: 2,
+                    text: "b".to_string()
+                },
+                DiffOp::Added {
+                    new: 2,
+                    text: "x".to_string()
+                },
+                DiffOp::Context {
+                    old: 3,
+                    new: 3,
+                    text: "c".to_string()
+                },
+                DiffOp::Added {
+                    new: 4,
+                    text: "d".to_string()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn recent_detail_lines_include_git_diff() {
+        use crate::scanner::{ProjectEntry, RecentFile};
+        let base = std::env::temp_dir().join(format!("contexa-gitdiff-{}", std::process::id()));
+        let repo = base.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let file = repo.join("file.rs");
+        std::fs::write(&file, "fn a() {}\n").unwrap();
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .output()
+                .expect("git available");
+            assert!(
+                output.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "user.name=Test",
+            "commit",
+            "-qm",
+            "init",
+        ]);
+        std::fs::write(&file, "fn changed() {}\n").unwrap();
+
+        let mut app = App::new();
+        app.scan.projects = vec![ProjectEntry {
+            name: "demo".to_string(),
+            path: repo.clone(),
+            markers: vec![".git".to_string()],
+            rules: None,
+            context: None,
+        }];
+        app.recent_files = Some(vec![RecentFile {
+            path: file.clone(),
+            project: "demo".to_string(),
+            modified_ms: 0,
+            size: 15,
+        }]);
+        app.menu_items = vec![MenuItem::Recent];
+        app.selected = 0;
+        app.recent_index = 0;
+        app.refresh_content();
+
+        let joined = app
+            .detail_lines
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(joined.contains("git diff"), "missing heading:\n{joined}");
+        assert!(joined.contains("fn changed"), "missing diff:\n{joined}");
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

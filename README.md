@@ -5,8 +5,8 @@
 <h1 align="center">Contexa</h1>
 
 <p align="center">
-  <strong>Szybkie, terminalowe centrum dowodzenia narzędziami AI</strong><br>
-  Fast terminal command centre for AI tools — configs, projects, skills and token usage.
+  <strong>Fast terminal command centre for AI tools</strong><br>
+  Configs, projects, skills and token usage — in one place, entirely local.
 </p>
 
 <p align="center">
@@ -17,82 +17,86 @@
   <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-green?style=flat-square">
 </p>
 
-Contexa to jednoosobowa aplikacja terminalowa (TUI) w Rust, która w jednym miejscu zbiera to, czym zarządzasz w narzędziach AI: **wykryte configi** (Claude Code, Codex, Gemini/Antigravity, Aider, OpenCode), **projekty** z zasadami i pamięcią, **skille** (włączane/wyłączane i instalowane z wbudowanego katalogu), **zużycie tokenów** w podziale na dzień/tydzień/miesiąc i per model oraz firmę, a także **ostatnie zmiany plików** dokonane przez AI.
+Contexa is a Rust TUI that brings everything you manage across AI tools into a single terminal window: **detected configs** (Claude Code, Codex, Gemini/Antigravity, Aider, OpenCode and more), **projects** with rules and context memory, **skills** you can preview, toggle and install from a built-in catalogue, **token usage** by day/week/month and by model/company, and **recent file changes** made by AI tools.
 
-Wszystko działa lokalnie — bez sieci i bez telemetrii. Pętla zdarzeń jest w pełni event-driven (blokujące `read()`, zerowe zużycie CPU w bezczynności), a interfejs dostępny jest w **5 językach** (English, Polski, Español, Deutsch, Français) i **10 motywach** kolorystycznych.
+Everything runs locally — no network calls (except the optional update check) and no telemetry. The event loop is fully event-driven (blocking `read()`, zero CPU at idle). The interface ships in **5 languages** (English, Polski, Español, Deutsch, Français) and **10 colour themes**.
 
-## Podgląd
+## Screenshots
 
-```text
-┌ Contexa ───────────────┐┌ Dashboard ──────────────────────────────────────────┐
-│ ■ Dashboard            │  ┌ CONFIGS ────┐ ┌ PROJECTS ───┐ ┌ SKILLS ──┐ ┌ TOKENS ──┐ │
-│ ■ Projekty       (1)   │  │ 2           │ │ 1           │ │ 0        │ │ 900.3M   │ │
-│ ■ Skills         (0)   │  │ globalne    │ │ z zasadami  │ │ włączone │ │ 30 dni   │ │
-│ ■ Tokeny               │  └─────────────┘ └─────────────┘ └──────────┘ └──────────┘ │
-│ ■ Ustawienia           │  ŚRODOWISKO                                            │
-│ ■ Ostatnie         (48)│    Katalog domowy     C:\Users\…                      │
-│                        │    …                                                   │
-│ Configi                │  CONFIGS (2)  ██░░░░░░░░░░░░░░░░░░                   │
-│  Op OpenCode           │    [Op] OpenCode — C:\Users\…\opencode.json          │
-│     opencode.json      │  TOKENS (ostatnie 30 dni): …                        │
-│  An Antigravity CLI    │    Najpopularniejsze modele (30 dni):                │
-└────────────────────────┘└────────────────────────────────────────────────────────┘
- MENU │ q wyjście · r odśwież · ↑↓/j/k nawigacja · Tab panel · ? pomoc
-```
+| Dashboard & cards | Token usage: heatmap, periods, models |
+|---|---|
+| <img src="assets/screenshots/dashboard.png" alt="Dashboard"> | <img src="assets/screenshots/tokens.png" alt="Token usage"> |
 
-Panel **Tokens** zawiera dodatkowo wykres kalendarzowy w stylu GitHuba (ostatnie 26 tygodni × dni tygodnia) oraz tabele zużycia per okres i per model/firmę.
+| Projects: quick summary & file tree | Config view with line numbers, wrapping and syntax colours |
+|---|---|
+| <img src="assets/screenshots/projects.png" alt="Projects"> | <img src="assets/screenshots/config.png" alt="Config"> |
 
-## Instalacja
+| Skills catalogue | Recent file changes |
+|---|---|
+| <img src="assets/screenshots/skills.png" alt="Skills"> | <img src="assets/screenshots/recent.png" alt="Recent changes"> |
 
-### Gotowy plik wykonywalny (zalecane)
+| Welcome screen: language & theme picker |
+|---|
+| <img src="assets/screenshots/welcome.png" alt="Welcome screen"> |
 
-Pobierz `contexa-windows-x64.exe` z najnowszego wydania na stronie [Releases](https://github.com/XFABISIEK/Contexa/releases/latest) i uruchom go — możesz też dopisać jego folder do `PATH`, aby polecenie `contexa` działało w każdym terminalu. W repozytorium jest też `contexa.bat` (buduje wersję release i uruchamia aplikację) oraz skrypty skrótów (`make-shortcuts.ps1` — skróty na pulpicie i w menu Start).
+## Installation
 
-### Budowanie ze źródeł
+### Ready-made executable (recommended)
 
-Wymaga Rust (edition 2021):
+Download `contexa-windows-x64.exe` from the latest release on the [Releases page](https://github.com/XFABISIEK/Contexa/releases/latest) and run it. You can also add its folder to `PATH` so `contexa` works in every terminal. The repo also contains `contexa.bat` (builds the release version and launches the app) and `make-shortcuts.ps1` (Desktop + Start-menu shortcuts).
+
+### Building from source
+
+Requires Rust (edition 2021):
 
 ```powershell
 cargo build --release
 .\target\release\contexa.exe
-cargo test --release    # 33 testy jednostkowe/integracyjne
+cargo test --release    # 40 unit/integration tests
 ```
 
-Przy pierwszym uruchomieniu aplikacja pokazuje **ekran powitalny**: wybór języka interfejsu (English, Polski, Español, Deutsch, Français) i motywu (Midnight, Forest, Sunset, Mono, Tokyonight, Catppuccin, Dracula, Gruvbox, Nord, Solarized). Wybór zapisuje się w `%APPDATA%\contexa\settings.json` i można go zmienić w każdej chwili w zakładce **Ustawienia**.
+On first launch (no settings file yet) Contexa shows a **welcome screen**: interface language (English, Polski, Español, Deutsch, Français — English preselected) and colour theme (Midnight, Forest, Sunset, Mono, Tokyonight, Catppuccin, Dracula, Gruvbox, Nord, Solarized), each with colour swatches. The choice is saved to `%APPDATA%\contexa\settings.json` and can be changed anytime in the **Settings** tab.
 
-## Funkcje
+## Features
 
-### Konfigi narzędzi AI (`Configs`)
+### Tool configs (`Configs`)
 
-Przy starcie (i po `r`) Contexa skanuje dysk. Narzędzie pojawia się na liście **tylko, gdy jego plik konfiguracyjny istnieje**:
+On startup (and on `r`) Contexa scans the disk. A tool appears only if its config file **exists**:
 
-| Narzędzie | Ścieżki (skrót) |
+| Tool | Paths (short form) |
 |---|---|
 | Claude Code | `~/.claude/settings.json`, `~/.claude.json`, `$CLAUDE_CONFIG_DIR/settings.json` |
 | Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` |
 | Gemini CLI | `~/.gemini/settings.json` |
 | Antigravity CLI | `~/.gemini/antigravity-cli/settings.json` |
+| Antigravity IDE | `%APPDATA%\Antigravity\User\settings.json` |
 | Codex CLI | `~/.codex/config.toml`, `$CODEX_HOME/config.toml` |
 | Aider | `~/.aider.conf.yml`, `~/.aider.conf.yaml` |
 | OpenCode | `~/.config/opencode/opencode.json(.jsonc)`, `~/opencode.json(.jsonc)`, `%APPDATA%\opencode\…`, `$XDG_CONFIG_HOME/opencode/…`, `$OPENCODE_CONFIG(_DIR)` |
+| Cursor | `~/.cursor/mcp.json` |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` |
+| Continue | `~/.continue/config.yaml` |
+| Zed | `%APPDATA%\Zed\settings.json` |
 
-Dodatkowo wykrywane są configi **lokalne bieżącego katalogu** (`.claude/settings.json`, `.gemini/settings.json`, `.codex/config.toml`, `.aider.conf.yml`, `opencode.json(.jsonc)`) oznaczone `(local)`. Po wybraniu pozycji prawy panel pokazuje pełną ścieżkę i zawartość (JSON jest pretty-printowany, błędny JSON — oznaczany ostrzeżeniem), a klawisz **`e`** otwiera plik w zewnętrznym edytorze (`$VISUAL`/`$EDITOR`, domyślnie Notepad).
+Project-local configs in the current directory (`.claude/settings.json`, `.gemini/settings.json`, `.codex/config.toml`, `.aider.conf.yml`, `opencode.json(.jsonc)`) are also detected and marked `(local)`. Selecting an entry shows the full path and contents with line numbers, aligned wrapping for long lines, and light syntax colours (JSON is pretty-printed; invalid JSON is flagged).
 
-### Projekty (`Projects`)
+Press **`e`** to open the file in your external editor (`$VISUAL`/`$EDITOR`, Notepad by default) — the TUI suspends while editing and rescans afterwards. Press **`d`** to toggle a coloured **diff against the saved snapshot** (added lines green, removed red, with old/new line numbers); **`b`** saves the current content as the new diff baseline. Snapshots live in `<config_dir>/contexa/snapshots/`.
 
-Wykrywane automatycznie: bieżący katalog oraz `~/Projects`, `~/Desktop`, `~/Documents` itd. (katalog z `Cargo.toml`, `package.json`, `go.mod`, `rules.md`, `.git`…). Dla każdego projektu Contexa pokazuje:
+### Projects (`Projects`)
 
-- **szybkie podsumowanie** — stack, nazwę pakietu, języki (tylko katalog główny + `src/`), punkty wejścia i branch gita (płytkie, ograniczone odczyty, wynik cachowany do `r`),
-- **kolorowe drzewko plików** (głęb. ≤ 3, pomijane `target/`, `node_modules/`, `.git`; katalogi wyróżnione kolorem),
-- podgląd **zasad** (`rules.md`/`AGENTS.md`/`CLAUDE.md`) i **pamięci kontekstowej** (`memory.md`, `.contexa/memory.md`).
+Detected automatically: the current directory plus `~/Projects`, `~/Desktop`, `~/Documents`, `~/dev`, `~/src` (a directory counts as a project when it contains `Cargo.toml`, `package.json`, `go.mod`, `rules.md`, `.git`, …). For each project Contexa shows:
 
-Klawisz **`a`** dodaje katalog ręcznie, **`x`** usuwa zaznaczony projekt; stan trzyma rejestr `%APPDATA%\contexa\projects.json` (usunięte projekty ze skanowania nie wracają po odświeżeniu).
+- a **quick summary** — stack, package name, languages (root + `src/` only), entry points and git branch (cheap, bounded reads, cached until `r`),
+- a **coloured file tree** (depth ≤ 3, build artefacts and `.git` skipped; directories highlighted),
+- previews of **rules** (`rules.md`/`AGENTS.md`/`CLAUDE.md`) and **context memory** (`memory.md`, `.contexa/memory.md`).
 
-### Skille (`Skills`)
+**`a`** adds a directory manually, **`x`** removes the selected project; the on-disk registry (`%APPDATA%\contexa\projects.json`) keeps removed scanned projects hidden across rescans. **`e`** opens the project's rules/memory/entry file in your editor.
 
-Skanowane z `~/.claude/skills`, `~/.config/opencode/skills` i innych standardowych lokalizacji. Każdy skill można **podglądać** i **włączać/wyłączać spacją** (stan zapisywany w `skills.json`). Klawisz **`i`** instaluje gotowe szablony z wbudowanego katalogu (bez sieci), pogrupowane w kategorie:
+### Skills (`Skills`)
 
-| Kategoria | Szablony |
+Scanned from `~/.claude/skills`, `~/.config/opencode/skills` and other standard locations. Skills can be previewed and **toggled with `Space`** (persisted in `skills.json`). Press **`i`** to install bundled templates by category (no network, existing installs are never overwritten):
+
+| Category | Templates |
 |---|---|
 | `ui` | `ui-review`, `a11y-audit` |
 | `usage` | `token-saver`, `prompt-precision` |
@@ -101,99 +105,125 @@ Skanowane z `~/.claude/skills`, `~/.config/opencode/skills` i innych standardowy
 | `docs` | `readme-writer`, `changelog` |
 | `git` | `conventional-commits`, `pr-summary` |
 
-### Zużycie tokenów (`Tokens`)
+Press **`n`** in the Skills pane to create your own skill from scratch: type a name, Contexa slugifies it (`My Helper` → `my-helper`), creates the directory with a `SKILL.md` skeleton (frontmatter + TODO sections) and opens it in your editor right away. The same via CLI: `contexa skill create "My Helper" [--category X] [--description "..."] [--edit]`.
 
-Zużycie agregowane jest z lokalnych logów narzędzi i prezentowane w trzech okresach — **dzień** (30 dni), **tydzień ISO** (12 tygodni), **miesiąc** (12 miesięcy) — przełączanych klawiszami `d`/`w`/`m` lub `←`/`→`:
+Installed skills land in the primary skills root (`~/.claude/skills` or `~/.config/opencode/skills`), carry a `category:` frontmatter shown in the list, and are picked up automatically by the tools.
 
-- wykres kalendarzowy w stylu GitHuba (26 tygodni × 7 dni, intensywność koloru ∝ zużycie),
-- tabela wejście/wyjście/cache/suma z paskami, osobno dla każdego okresu,
-- **podział per model i firmę** (Claude→Anthropic, GPT/Codex→OpenAI, Gemini→Google, GLM→Z.AI itd.) dla wybranego okresu.
+### Token usage (`Tokens`)
 
-Źródła: Claude Code `~/.claude/projects/**/*.jsonl` (z deduplikacją wiadomości), Codex `~/.codex/sessions/**/*.jsonl` (delty `token_count`), OpenCode `~/.local/share/opencode/opencode.db` (SQLite przez systemową `winsqlite3.dll`, fallback: sumy per sesja i starsze `storage/message/*.json`), Gemini CLI `~/.gemini/tmp/**/chats/*.jsonl`. Aider nie zapisuje strukturalnych logów zużycia, więc nie jest uwzględniony. Ładowanie jest leniwe (dopiero przy wejściu w Tokens); Dashboard pokazuje potem podsumowanie ostatnich 30 dni (w tym najpopularniejsze modele). Daty w UTC.
+Usage is aggregated from local tool logs and presented by **day** (last 30 days with data), **ISO week** (last 12 weeks) and **month** (last 12 months) — switch with `d`/`w`/`m` or `←`/`→`:
 
-### Ostatnie zmiany (`Recent`)
+- a **GitHub-style contribution heatmap** (last 26 weeks × weekdays, colour intensity ∝ usage),
+- a table of input/output/cache-read/cache-write/total with proportional bars,
+- a **per-model / per-company breakdown** for the selected period (provider + model id resolved to a vendor: Anthropic, OpenAI, Google, xAI, Z.AI, Meta, Mistral, DeepSeek, …).
 
-Zakładka z plikami zmienionymi w ostatnich 30 dniach we wszystkich projektach oraz w plikach configów — posortowane od najnowszych, z czasem względnym („przed chwilą”, „5 min temu”…); dolny panel pokazuje podgląd pliku, a **`e`** otwiera go w edytorze.
+Sources: Claude Code `~/.claude/projects/**/*.jsonl` (message usage, deduplicated by message id), Codex `~/.codex/sessions/**/*.jsonl` (`token_count` deltas), OpenCode `~/.local/share/opencode/opencode.db` (SQLite via the system `winsqlite3.dll`, with per-session and legacy-storage fallbacks), Gemini CLI `~/.gemini/tmp/**/chats/*.jsonl`. Aider keeps no structured local usage log, so it is not included. Loading is lazy (first visit to the tab); the Dashboard then shows a 30-day summary with the busiest day and top models. Dates are UTC.
 
-### Ustawienia (`Settings`)
+### Recent changes (`Recent`)
 
-Język interfejsu, motyw kolorystyczny, ponowne otwarcie ekranu powitalnego, **własne teksty UI** (plik `<config_dir>/contexa/texts/<język>.json` z nadpisaniami po kluczach, otwierany Enterem z tego wiersza) oraz przełącznik **auto-aktualizacji**. Wszystko zapisywane jest w `%APPDATA%\contexa\settings.json`.
+Files modified in the last 30 days across all detected projects (bounded walk, artefacts skipped) plus config files — newest first, with relative timestamps (“just now”, “5 min ago”, “2 days ago”). The detail pane shows a file preview and a **coloured `git diff`** for git repositories (untracked files shown as pure additions); **`e`** opens the file in your editor.
 
-## Sterowanie
+### Settings (`Settings`)
 
-| Klawisz | Akcja |
+Interface language, colour theme, reopening the welcome screen, **custom UI texts** (per-language override file `<config_dir>/contexa/texts/<lang>.json` editable via this row — e.g. `menu_dashboard`, `welcome_title`, `footer_quit`; missing keys fall back to built-ins, changes apply immediately) the **auto-update** toggle, and the **provider-icon mode** (`nerd` / `custom_font` / `ascii` — Nerd Font glyphs, custom PUA glyphs from the font built by `scripts/build_custom_font.py` out of `assets/icons/*.svg`, or plain ASCII letters). Everything persists in `%APPDATA%\contexa\settings.json`.
+
+## Controls
+
+| Key | Action |
 |---|---|
-| `↑`/`↓` lub `j`/`k` | nawigacja (menu albo treść — zależnie od fokusu) |
-| `Tab` / `h` / `l` | przełącz fokus menu ↔ treść |
-| `1`–`6` | skok do sekcji: Dashboard, Projects, Skills, Tokens, Ustawienia, Ostatnie |
-| `PgUp`/`PgDn`, `g`/`G` | przewijanie treści |
-| `Space` | włącz/wyłącz skill |
-| `e` | edytuj wybrany plik (config / zasady projektu / skill / ostatni plik) |
-| `a` / `x` | dodaj / usuń projekt |
-| `i` | zainstaluj skill z katalogu wg kategorii |
-| `d`/`w`/`m`, `←`/`→` | okres tokenów dzień/tydzień/miesiąc |
-| `u` | zainstaluj dostępną aktualizację |
-| `?` | pomoc (tutorial połączenia z AI) |
-| `r` / `Ctrl+R` | odśwież skanowanie |
-| `q`, `Esc`, `Ctrl+Q`, `Ctrl+C` | wyjdź (terminal zawsze przywracany) |
+| `↑`/`↓` or `j`/`k` | navigate (menu or pane, depending on focus) |
+| `Tab` / `h` / `l` | switch focus menu ↔ content |
+| `1`–`6` | jump to section: Dashboard, Projects, Skills, Tokens, Settings, Recent |
+| `PgUp`/`PgDn`, `g`/`G` | scroll content |
+| `Space` | toggle skill on/off |
+| `e` | edit selected file (config / project rules / skill / recent file) |
+| `d` / `b` | in the config pane: toggle snapshot diff / save snapshot as baseline |
+| `a` / `x` | add / remove project |
+| `i` | install a skill from the catalogue by category |
+| `d`/`w`/`m`, `←`/`→` | token period day/week/month |
+| `u` | install the available update |
+| `?` | help overlay (AI-connection tutorial) |
+| `r` / `Ctrl+R` | refresh scanning |
+| `q`, `Esc`, `Ctrl+Q`, `Ctrl+C` | quit (terminal always restored) |
 
-## Tryb CLI (dla agentów AI)
+## CLI mode (for AI agents)
 
-Z argumentem Contexa nie otwiera TUI, tylko wypisuje stan jako tekst lub JSON i kończy działanie — dzięki temu agenci (Claude Code, OpenCode, Codex…) mogą czytać i zmieniać stan Contexa wprost z terminala:
+With arguments, Contexa skips the TUI, prints text or JSON and exits — so agents (Claude Code, OpenCode, Codex, …) can read and modify Contexa state straight from a terminal:
 
 ```powershell
-contexa status --json                 # configi + projekty + skille + tokeny
-contexa tokens --period month --json  # okresy, sumy per narzędzie i per model
-contexa configs --json                # wykryte configi (ścieżki, pochodzenie, marki)
-contexa projects --json               # projekty z zasadami i pamięcią
-contexa skills [--json]               # lista skilli ze stanem i kategoriami
-contexa skills catalog --json         # wbudowany katalog szablonów wg kategorii
-contexa skill install ui/ui-review    # szybka instalacja skilla do katalogu narzędzi
-contexa skill toggle ui-review --off  # włącz/wyłącz skill po nazwie
-contexa project add C:\dev\projekt    # dodaj projekt do rejestru
-contexa project remove moj-projekt    # usuń projekt po nazwie lub ścieżce
-contexa recent --json                 # ostatnie zmiany plików (projekty + configi)
-contexa texts --json                  # plik własnych tekstów UI i aktywne nadpisania
-contexa edit-config opencode --json   # tylko ścieżka configu (bez --json otwiera edytor)
-contexa update --check --json         # sprawdź wersję bez instalowania
-contexa update                        # pobierz i zainstaluj najnowszą wersję
+contexa status --json                 # configs + projects + skills + token totals
+contexa tokens --period month --json  # buckets, per-tool and per-model totals
+contexa configs --json                # detected configs (paths, origin, brand)
+contexa projects --json               # projects with rules/memory/markers
+contexa skills [--json]               # skills with state and categories
+contexa skills catalog --json         # bundled templates by category
+contexa skill install ui/ui-review    # install a bundled skill
+contexa skill toggle ui-review --off  # enable/disable a skill by name
+contexa project add C:\dev\my-app     # register a project directory
+contexa project remove my-app         # remove by name or path
+contexa recent --json                 # recent file changes (projects + configs)
+contexa texts --json                  # custom-texts file path + active overrides
+contexa edit-config opencode --json   # print the config path (without --json: opens editor)
+contexa update --check --json         # report the latest version without installing
+contexa update                        # download and install the latest version
 ```
 
-Kody wyjścia: `0` sukces, `1` błąd wykonania, `2` błąd użycia. `contexa --help` pokazuje składnię. Interfejs CLI celowo pozostaje angielski jako interfejs maszynowy.
+Exit codes: `0` success, `1` runtime error, `2` usage error. `contexa --help` prints the same list. The CLI is intentionally English-only as a machine interface.
 
-## Auto-aktualizacja
+Example (`contexa tokens --period month --json`, abridged):
 
-Przy starcie TUI (jeśli włączona w Ustawieniach) Contexa sprawdza w tle najnowsze wydanie na GitHubie. Gdy dostępna jest nowsza wersja, stopka pokazuje powiadomienie, a klawisz **`u`** pobiera plik `contexa-windows-x64.exe` z wydania, weryfikuje go sumą SHA-256 (digest assetu z GitHuba), podmienia plik wykonywalny i uruchamia nową wersję; plik z nieprawidłową sumą kontrolną nigdy nie podmienia działającej instalacji. Poprzednia wersja jest czyszczona przy następnym starcie. Do komunikacji używany jest systemowy `curl.exe` (jest w Windows 10/11), więc aplikacja nie wymaga żadnych dodatkowych zależności TLS. Ręcznie: `contexa update` / `contexa update --check`.
+```json
+{
+  "period": "month",
+  "buckets": [
+    { "bucket": "2026-11", "input": 10900000, "output": 2900000,
+      "cache_read": 243600000, "cache_write": 0, "total": 257400000 }
+  ],
+  "tools": { "OpenCode": { "input": 28667672 /* … */ } },
+  "models": [
+    { "model": "glm-5.3-flash-free", "company": "Z.AI", "tool": "OpenCode", "total": 67806344 }
+  ]
+}
+```
 
-## Połączenie z AI — tutorial
+## Auto-update
 
-1. **Agent ↔ Contexa przez CLI:** dopisz katalog z `contexa.exe` do `PATH`, a agent będzie mógł wykonywać np. `contexa status --json` (pełny stan), `contexa tokens --period week --json` (zużycie per model/firmę), `contexa skill toggle …` czy `contexa project add …` bez GUI. Kody wyjścia i JSON ułatwiają automatyzację.
-2. **Ty edytujesz configi w Contexie:** wybierz config i naciśnij `e`; po zapisaniu zrestartuj dane narzędzie.
-3. **Skille dla agentów:** zainstaluj szablony klawiszem `i` (lub CLI) — wylądują w `~/.claude/skills`/`~/.config/opencode/skills` i narzędzia wykryją je same.
-4. **Projekty i pamięć:** Contexa pokazuje te same pliki zasad i pamięci, które czyta agent pracujący w projekcie (`rules.md`, `AGENTS.md`, `memory.md`) — cały kontekst projektu w jednym miejscu.
-5. **Bezpieczeństwo:** wszystko lokalnie, logi tokenów tylko odczytywane (baza OpenCode w trybie read-only), zero telemetrii.
+At TUI start (unless disabled in Settings) Contexa checks GitHub Releases in the background. When a newer version exists, the footer shows a notice and the Dashboard gains an `UPDATE AVAILABLE` line — press **`u`** to install: the `contexa-windows-x64.exe` asset is downloaded, verified against its SHA-256 digest, swapped in place of the running executable, and the new version is launched (the previous binary is removed on the next start). A file with a bad checksum never replaces a working install. HTTPS is handled by the system `curl.exe` (built into Windows 10/11), so the app needs no TLS library to build. Manually: `contexa update` / `contexa update --check`.
 
-## Rozwój
+## Connecting Contexa to your AI — tutorial
+
+1. **Agents drive Contexa via the CLI.** Add the folder containing `contexa.exe` to `PATH` (see Installation), then let your agent run e.g. `contexa status --json` for full state, `contexa tokens --period week --json` for usage by model/company, or mutate state with `contexa skill toggle …`, `contexa project add …`, `contexa edit-config …`.
+2. **You edit tool configs inside Contexa.** Select a config and press `e`; after saving, restart the tool so it picks up the new config. Press `d` to see exactly what changed versus the snapshot baseline.
+3. **Skills for agents.** Install catalogue templates with `i` (or `contexa skill install ui/ui-review`); they land in `~/.claude/skills` / `~/.config/opencode/skills` and are discovered by the tools automatically. Toggle them with `Space` or the CLI.
+4. **Projects, rules and memory.** Contexa previews the same `rules.md`/`AGENTS.md` and memory files your agent reads in the project — add/remove projects with `a`/`x` to keep the list exactly as you work.
+5. **Security notes.** Everything is local: no network calls besides the optional update check, no telemetry, token logs are only read (the OpenCode database is opened read-only).
+
+Troubleshooting: a missing config usually means its file does not exist yet in any scanned location (create it or press `r`); empty token usage appears after you actually run the respective tool locally; if `contexa` is not recognised, fix `PATH` and open a new terminal.
+
+## Development
 
 ```powershell
-cargo test --release      # testy jednostkowe i integracyjne (m.in. parsowanie logów tokenów, nawigacja, renderowanie)
-cargo build --release     # binarka: target\release\contexa.exe
-cargo clippy --release    # lint
+cargo test --release                              # unit + integration tests
+cargo build --release                             # binary: target\release\contexa.exe
+cargo clippy --release                            # lint
+cargo test --release screenshot_export -- --ignored   # dump UI screens to target/screenshots/*.json
+python scripts/render_screenshots.py              # render PNGs into assets/screenshots/ (needs Pillow)
 ```
 
-| Plik | Odpowiedzialność |
+| File | Responsibility |
 |---|---|
-| `src/main.rs` | uruchomienie, pętla zdarzeń, klawisze, tryb CLI, edytor zewnętrzny |
-| `src/app.rs` | stan aplikacji, menu, nawigacja, języki/motywy, ustawienia, treść paneli |
-| `src/ui.rs` | rysowanie TUI (sidebar, panele, heatmapa tokenów, ekran powitalny, pomoc) |
-| `src/scanner.rs` | skanowanie dysku: configi, projekty, skille, katalog szablonów, logi tokenów, ostatnie zmiany |
-| `src/updater.rs` | auto-aktualizacja z GitHub Releases (curl + SHA-256) |
-| `assets/contexa.ico` | ikona aplikacji (generowana z `Logo.png`), osadzana w `.exe` przez `build.rs` |
+| `src/main.rs` | startup, event loop, key handling, CLI mode, external editor, self-update install flow |
+| `src/app.rs` | application state, menu/navigation, languages & themes, settings, generated pane contents, diffs |
+| `src/ui.rs` | TUI rendering (sidebar, panes, token heatmap, welcome screen, help overlay) |
+| `src/scanner.rs` | disk scanning: configs, projects, skills & catalogue, token logs, recent files, snapshots |
+| `src/updater.rs` | GitHub Releases check/download/verify (curl + built-in SHA-256) |
+| `assets/contexa.ico` | application icon (generated from `Logo.png`), embedded into the exe by `build.rs` |
+| `assets/icons/*.svg` | vector logos of AI vendors (Anthropic, DeepSeek, xAI, Z.AI, OpenCode, OpenRouter) |
+| `scripts/build_custom_font.py` | builds the patched PUA font (`U+E001`–`U+E006`) from those SVGs (needs `fonttools`) |
+| `scripts/render_screenshots.py` | renders TestBackend screen dumps to PNG screenshots (needs `Pillow`) |
 
-Wydania publikuje workflow **Release** (`.github/workflows/release.yml`): po wypchnięciu tagu `v*` buduje `contexa-windows-x64.exe` na Windows i publikuje ją w GitHub Release — ten sam asset pobiera auto-updater. Workflow **CI** uruchamia testy i build przy każdym pushu do `main` oraz pull requestcie.
+Releases are automated: pushing a `v*` tag runs the **Release** workflow (`.github/workflows/release.yml`), which tests, builds `contexa-windows-x64.exe` on Windows and publishes it to the GitHub Release — the exact asset the auto-updater downloads. The **CI** workflow (`.github/workflows/ci.yml`) tests and builds on every push to `main` and on pull requests.
 
-Szczegóły sterowania, ścieżki configów i opcje CLI opisuje również ekran pomocy pod klawiszem `?` w samej aplikacji.
+## License
 
-## Licencja
-
-MIT — zobacz [github.com/XFABISIEK/Contexa](https://github.com/XFABISIEK/Contexa).
+MIT — see [github.com/XFABISIEK/Contexa](https://github.com/XFABISIEK/Contexa).

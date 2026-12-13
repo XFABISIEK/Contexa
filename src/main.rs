@@ -5,7 +5,8 @@ mod updater;
 
 use app::{App, Focus, TokenPeriod};
 use scanner::{
-    civil_from_days, default_skill_root, find_skill_template, format_count, home_dir,
+    civil_from_days, create_skill_file, default_skill_root, find_skill_template, format_count,
+    home_dir,
     install_category_templates,
     install_skill_template, skill_category_names, templates_in_category, ConfigEntry, SkillEntry,
 };
@@ -63,14 +64,29 @@ fn run(terminal: &mut Terminal<CrosstermBackend<Stdout>>, app: &mut App) -> io::
 
         // Fully event-driven: `read()` blocks until an event arrives, so an
         // idle Contexa consumes no CPU. No polling, no sleep loops.
-        match event::read()? {
+        // The welcome screen animates (spinner/border), so it ticks on a
+        // short poll; everywhere else the loop stays fully event-driven
+        // and blocks in read() until a key arrives.
+        let event = if app.show_welcome {
+            if event::poll(std::time::Duration::from_millis(120)).unwrap_or(false) {
+                Some(event::read()?)
+            } else {
+                None
+            }
+        } else {
+            Some(event::read()?)
+        };
+        if app.show_welcome {
+            app.anim_tick += 1;
+        }
+        match event {
             // Windows fix: only handle Press. Terminals there also emit
             // Release (and Repeat) events; reacting to them would make the
             // cursor skip (double-step) on every keypress.
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
+            Some(Event::Key(key)) if key.kind == KeyEventKind::Press => {
                 handle_key(app, key.code, key.modifiers);
             }
-            // Resize (and anything else) simply falls through to a redraw.
+            // Resize, animation tick (and anything else) falls through to a redraw.
             _ => {}
         }
 
@@ -191,7 +207,7 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Down | KeyCode::Char('j') => app.nav_down(),
         KeyCode::Left => app.cycle_right(-1),
         KeyCode::Right => app.cycle_right(1),
-        KeyCode::Char('d') => app.set_token_period(TokenPeriod::Day),
+        KeyCode::Char('d') => app.press_d(),
         KeyCode::Char('w') => app.set_token_period(TokenPeriod::Week),
         KeyCode::Char('m') => app.set_token_period(TokenPeriod::Month),
         KeyCode::Char('?') => {
@@ -205,6 +221,8 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Char('4') => app.jump_to_section(3),
         KeyCode::Char('5') => app.jump_to_section(4),
         KeyCode::Char('6') => app.jump_to_section(5),
+        KeyCode::Char('b') => app.save_config_baseline(),
+        KeyCode::Char('n') => app.begin_create_skill(),
         KeyCode::Char('u') => app.request_install(),
         KeyCode::Char('e') => app.request_edit(),
         KeyCode::Char('a') => app.begin_add_project(),
@@ -286,6 +304,7 @@ Usage:
   contexa skills catalog
   contexa skill install <name|category/name|category>
   contexa skill toggle <name> [--on|--off]
+  contexa skill create <name> [--category X] [--description '...'] [--edit]
   contexa project add <path>
   contexa project remove <path|name>
   contexa edit-config <tool|file>   (with --json: only prints the path)
@@ -305,6 +324,13 @@ enum CliCommand {
     SkillsCatalog { json: bool },
     SkillInstall { query: String, json: bool },
     SkillToggle { name: String, enabled: Option<bool>, json: bool },
+    SkillCreate {
+        name: String,
+        category: Option<String>,
+        description: Option<String>,
+        edit: bool,
+        json: bool,
+    },
     ProjectAdd { path: String, json: bool },
     ProjectRemove { query: String, json: bool },
     EditConfig { query: String, json: bool },
@@ -384,6 +410,48 @@ fn parse_cli(args: &[String]) -> Result<CliCommand, String> {
                 }
                 Ok(CliCommand::SkillInstall {
                     query: query.clone(),
+                    json,
+                })
+            }
+            Some("create") => {
+                let name = rest
+                    .get(2)
+                    .ok_or_else(|| "skill create needs a name".to_string())?
+                    .clone();
+                let mut category: Option<String> = None;
+                let mut description: Option<String> = None;
+                let mut edit = false;
+                let mut index = 3;
+                while index < rest.len() {
+                    match rest[index].as_str() {
+                        "--edit" => edit = true,
+                        "--category" => {
+                            category = Some(
+                                rest.get(index + 1)
+                                    .ok_or_else(|| "missing value for --category".to_string())?
+                                    .clone(),
+                            );
+                            index += 1;
+                        }
+                        "--description" => {
+                            description = Some(
+                                rest.get(index + 1)
+                                    .ok_or_else(|| "missing value for --description".to_string())?
+                                    .clone(),
+                            );
+                            index += 1;
+                        }
+                        other => {
+                            return Err(format!("unknown skill create option '{other}'"))
+                        }
+                    }
+                    index += 1;
+                }
+                Ok(CliCommand::SkillCreate {
+                    name,
+                    category,
+                    description,
+                    edit,
                     json,
                 })
             }
@@ -640,6 +708,8 @@ fn execute_cli(command: CliCommand) -> i32 {
                     "model": model.model,
                     "company": model.company,
                     "tool": model.tool,
+                    "provider": model.provider,
+                    "icon": crate::scanner::provider_icon_for(&model.company, &model.provider, &model.model, &model.tool, app.provider_icons).glyph.to_string(),
                     "input": model.totals.input,
                     "output": model.totals.output,
                     "cache_read": model.totals.cache_read,
@@ -796,6 +866,40 @@ fn execute_cli(command: CliCommand) -> i32 {
                     }
                     Err(error) => cli_error(json, error),
                 },
+                Err(error) => cli_error(json, error),
+            }
+        }
+        CliCommand::SkillCreate {
+            name,
+            category,
+            description,
+            edit,
+            json,
+        } => {
+            let root = default_skill_root(&home_dir());
+            match create_skill_file(
+                &name,
+                category.as_deref().unwrap_or("custom"),
+                description
+                    .as_deref()
+                    .unwrap_or("TODO: describe when to use this skill."),
+                &root,
+            ) {
+                Ok(dir) => {
+                    let file = dir.join("SKILL.md");
+                    if edit && !json {
+                        let _ = open_editor(&file);
+                    }
+                    cli_print(
+                        json,
+                        format!("Created skill at {}\n", dir.display()),
+                        serde_json::json!({
+                            "created": dir.display().to_string(),
+                            "path": file.display().to_string(),
+                        }),
+                    );
+                    0
+                }
                 Err(error) => cli_error(json, error),
             }
         }
@@ -1016,6 +1120,16 @@ mod cli_tests {
             CliCommand::SkillToggle {
                 name: "ui-review".to_string(),
                 enabled: Some(false),
+                json: false
+            }
+        );
+        assert_eq!(
+            parse_cli(&args(&["skill", "create", "My Helper", "--category", "docs"])).unwrap(),
+            CliCommand::SkillCreate {
+                name: "My Helper".to_string(),
+                category: Some("docs".to_string()),
+                description: None,
+                edit: false,
                 json: false
             }
         );

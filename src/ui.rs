@@ -69,11 +69,11 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
         .iter()
         .map(|item| match item {
             MenuItem::Dashboard => ListItem::new(Line::from(vec![
-                Span::styled(" ■ ", Style::default().fg(pal.accent_dashboard)),
+                Span::styled(" ▦ ", Style::default().fg(pal.accent_dashboard)),
                 Span::raw(s.menu_dashboard),
             ])),
             MenuItem::Projects => ListItem::new(Line::from(vec![
-                Span::styled(" ■ ", Style::default().fg(pal.accent_projects)),
+                Span::styled(" ▣ ", Style::default().fg(pal.accent_projects)),
                 Span::raw(s.menu_projects),
                 Span::styled(
                     format!("  ({})", app.scan.projects.len()),
@@ -81,7 +81,7 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                 ),
             ])),
             MenuItem::Skills => ListItem::new(Line::from(vec![
-                Span::styled(" ■ ", Style::default().fg(pal.accent_skills)),
+                Span::styled(" ✦ ", Style::default().fg(pal.accent_skills)),
                 Span::raw(s.menu_skills),
                 Span::styled(
                     format!("  ({})", app.scan.skills.len()),
@@ -89,11 +89,11 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                 ),
             ])),
             MenuItem::Tokens => ListItem::new(Line::from(vec![
-                Span::styled(" ■ ", Style::default().fg(pal.accent_tokens)),
+                Span::styled(" ◈ ", Style::default().fg(pal.accent_tokens)),
                 Span::raw(s.menu_tokens),
             ])),
             MenuItem::Settings => ListItem::new(Line::from(vec![
-                Span::styled(" ■ ", Style::default().fg(pal.accent_settings)),
+                Span::styled(" ⚙ ", Style::default().fg(pal.accent_settings)),
                 Span::raw(s.menu_settings),
             ])),
             MenuItem::Recent => {
@@ -103,7 +103,7 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                     .map(|files| format!("  ({})", files.len()))
                     .unwrap_or_default();
                 ListItem::new(Line::from(vec![
-                    Span::styled(" ■ ", Style::default().fg(pal.accent_projects)),
+                    Span::styled(" ↻ ", Style::default().fg(pal.accent_projects)),
                     Span::raw(s.menu_recent),
                     Span::styled(count, Style::default().fg(pal.dim)),
                 ]))
@@ -125,13 +125,21 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                     // Brand tile (vendor monogram on its brand colour) + tool
                     // name; the file name goes on the second line, dimmed.
                     let brand = config.brand();
-                    let tile = Span::styled(
+                    let tile_bg = Color::Rgb(brand.bg.0, brand.bg.1, brand.bg.2);
+                    let tile_fg = Color::Rgb(brand.fg.0, brand.fg.1, brand.fg.2);
+                    let tile_glyph = Span::styled(
+                        format!("{} ", brand.glyph),
+                        Style::default().fg(tile_bg).add_modifier(Modifier::BOLD),
+                    );
+                    let tile_left = Span::styled("▌", Style::default().fg(tile_bg));
+                    let tile_mid = Span::styled(
                         format!(" {} ", brand.monogram),
                         Style::default()
-                            .bg(Color::Rgb(brand.bg.0, brand.bg.1, brand.bg.2))
-                            .fg(Color::Rgb(brand.fg.0, brand.fg.1, brand.fg.2))
+                            .bg(tile_bg)
+                            .fg(tile_fg)
                             .add_modifier(Modifier::BOLD),
                     );
+                    let tile_right = Span::styled("▐", Style::default().fg(tile_bg));
                     let file_name = config
                         .path
                         .file_name()
@@ -139,9 +147,15 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                         .unwrap_or_default();
                     let scope = if config.local { "  (local)" } else { "" };
                     ListItem::new(vec![
-                        Line::from(vec![tile, Span::raw(format!(" {}", config.tool))]),
+                        Line::from(vec![
+                            tile_glyph,
+                            tile_left,
+                            tile_mid,
+                            tile_right,
+                            Span::raw(format!(" {}", config.tool)),
+                        ]),
                         Line::from(Span::styled(
-                            format!("     {file_name}{scope}"),
+                            format!("         {file_name}{scope}"),
                             Style::default().fg(Color::DarkGray),
                         )),
                     ])
@@ -184,15 +198,7 @@ fn draw_content(frame: &mut Frame, app: &App, area: Rect) {
     let pal = app.theme.palette();
     match app.selected_item() {
         MenuItem::Dashboard => draw_dashboard(frame, app, area, focused),
-        MenuItem::Config(index) => {
-            let title = app
-                .scan
-                .configs
-                .get(index)
-                .map(|config| format!(" {} ", config.tool))
-                .unwrap_or_else(|| " Config ".to_string());
-            draw_text_pane(frame, area, &title, &app.body, app.scroll, focused, pal);
-        }
+        MenuItem::Config(_) => draw_config_pane(frame, app, area, focused, pal),
         MenuItem::Tokens => draw_tokens(frame, app, area, focused),
         MenuItem::Settings => draw_settings(frame, app, area, focused),
         MenuItem::Recent => draw_recent(frame, app, area, focused),
@@ -247,10 +253,7 @@ fn draw_dashboard(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         " PROJECTS ",
         pal.accent_projects,
         &stats.projects.to_string(),
-        &tpl(
-            s.dash_projects_stats,
-            &[stats.projects_rules.to_string(), stats.projects_memory.to_string()],
-        ),
+        &format!("{} {}", stats.projects_rules, s.proj_rules.to_lowercase()),
         pal,
     );
     stat_card(
@@ -323,6 +326,248 @@ fn stat_card(
     );
 }
 
+/// Config pane: line-number gutter, manual wrapping aligned to the text
+/// column (long JSON strings stay readable), and light syntax colours.
+/// In diff mode the pre-coloured snapshot diff is shown instead.
+fn draw_config_pane(
+    frame: &mut Frame,
+    app: &App,
+    area: Rect,
+    focused: bool,
+    pal: ThemePalette,
+) {
+    let title = match app.selected_item() {
+        MenuItem::Config(index) => app
+            .scan
+            .configs
+            .get(index)
+            .map(|config| format!(" {} ", config.tool))
+            .unwrap_or_else(|| " Config ".to_string()),
+        _ => " Config ".to_string(),
+    };
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(focus_border(focused, pal))
+        .title_style(Style::default().add_modifier(Modifier::BOLD));
+
+    let (logical, numbered): (Vec<Line<'static>>, bool) =
+        if app.config_diff_view && !app.config_diff_lines.is_empty() {
+            (app.config_diff_lines.clone(), false)
+        } else {
+            (
+                app.body
+                    .lines()
+                    .map(|line| highlight_config_line(line, pal))
+                    .collect(),
+                true,
+            )
+        };
+    let width = area.width.saturating_sub(2) as usize;
+    let display = wrap_with_gutter(&logical, width, numbered, pal);
+    frame.render_widget(
+        Paragraph::new(Text::from(display))
+            .block(block)
+            .style(Style::default().bg(pal.panel))
+            .scroll((app.scroll, 0)),
+        area,
+    );
+}
+
+/// Wraps styled lines to `width` columns. With `numbered`, prefixes each
+/// logical line with its 1-based number; continuation lines align under
+/// the text column instead of restarting at the pane edge.
+fn wrap_with_gutter(
+    lines: &[Line<'static>],
+    width: usize,
+    numbered: bool,
+    pal: ThemePalette,
+) -> Vec<Line<'static>> {
+    if width == 0 {
+        return Vec::new();
+    }
+    let gutter_w = if numbered {
+        format!("{}", lines.len()).len() + 1
+    } else {
+        0
+    };
+    let indent_w = if numbered { gutter_w } else { 11 };
+    let mut out: Vec<Line<'static>> = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        // Flatten spans into (char, style) so wrapping can split anywhere.
+        let mut chars: Vec<(char, Style)> = Vec::new();
+        for span in &line.spans {
+            for ch in span.content.chars() {
+                chars.push((ch, span.style));
+            }
+        }
+        if chars.is_empty() {
+            let gutter = if numbered {
+                format!("{:>width$} ", index + 1, width = gutter_w - 1)
+            } else {
+                String::new()
+            };
+            out.push(Line::from(Span::styled(
+                gutter,
+                Style::default().fg(pal.dim),
+            )));
+            continue;
+        }
+        let mut start = 0usize;
+        let mut first = true;
+        while start < chars.len() {
+            let capacity = if first {
+                if numbered {
+                    width.saturating_sub(gutter_w).max(1)
+                } else {
+                    width.max(1)
+                }
+            } else {
+                width.saturating_sub(indent_w).max(1)
+            };
+            let take = capacity.min(chars.len() - start);
+            let mut spans: Vec<Span<'static>> = Vec::new();
+            if numbered {
+                if first {
+                    spans.push(Span::styled(
+                        format!("{:>width$} ", index + 1, width = gutter_w - 1),
+                        Style::default().fg(pal.dim),
+                    ));
+                } else {
+                    spans.push(Span::styled(
+                        " ".repeat(gutter_w),
+                        Style::default().fg(pal.dim),
+                    ));
+                }
+            } else if !first {
+                spans.push(Span::styled(
+                    " ".repeat(indent_w.min(width)),
+                    Style::default().fg(pal.dim),
+                ));
+            }
+            let mut current: Option<(Style, String)> = None;
+            for (ch, style) in &chars[start..start + take] {
+                match &mut current {
+                    Some((current_style, text)) if *current_style == *style => {
+                        text.push(*ch);
+                    }
+                    _ => {
+                        if let Some((old_style, text)) = current.take() {
+                            spans.push(Span::styled(text, old_style));
+                        }
+                        current = Some((*style, ch.to_string()));
+                    }
+                }
+            }
+            if let Some((style, text)) = current {
+                spans.push(Span::styled(text, style));
+            }
+            out.push(Line::from(spans));
+            start += take;
+            first = false;
+        }
+    }
+    out
+}
+
+/// Lightweight syntax colouring for JSON/TOML/YAML-ish config lines:
+/// keys in the projects accent, strings green, numbers/booleans yellow,
+/// punctuation dim, comments dim italic.
+fn highlight_config_line(text: &str, pal: ThemePalette) -> Line<'static> {
+    let dims = Style::default().fg(pal.dim);
+    let indent_len = text.len() - text.trim_start().len();
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    if indent_len > 0 {
+        spans.push(Span::styled(text[..indent_len].to_string(), dims));
+    }
+    let rest = &text[indent_len..];
+    if rest.starts_with('#') {
+        spans.push(Span::styled(
+            rest.to_string(),
+            Style::default()
+                .fg(pal.dim)
+                .add_modifier(Modifier::ITALIC),
+        ));
+        return Line::from(spans);
+    }
+
+    let chars: Vec<char> = rest.chars().collect();
+    let mut index = 0usize;
+    while index < chars.len() {
+        let ch = chars[index];
+        if ch == '"' {
+            let start = index;
+            index += 1;
+            while index < chars.len() {
+                if chars[index] == '\\' {
+                    index += 2;
+                    continue;
+                }
+                if chars[index] == '"' {
+                    index += 1;
+                    break;
+                }
+                index += 1;
+            }
+            let token: String = chars[start..index.min(chars.len())].iter().collect();
+            let mut lookahead = index;
+            while lookahead < chars.len() && chars[lookahead] == ' ' {
+                lookahead += 1;
+            }
+            let is_key = lookahead < chars.len()
+                && (chars[lookahead] == ':' || chars[lookahead] == '=');
+            let style = if is_key {
+                Style::default().fg(pal.accent_projects)
+            } else {
+                Style::default().fg(Color::Green)
+            };
+            spans.push(Span::styled(token, style));
+        } else if ch.is_ascii_digit()
+            || (ch == '-' && index + 1 < chars.len() && chars[index + 1].is_ascii_digit())
+        {
+            let start = index;
+            while index < chars.len()
+                && (chars[index].is_ascii_digit()
+                    || matches!(chars[index], '.' | 'e' | 'E' | '+' | '-'))
+            {
+                index += 1;
+            }
+            spans.push(Span::styled(
+                chars[start..index].iter().collect::<String>(),
+                Style::default().fg(pal.accent_tokens),
+            ));
+        } else if ch.is_ascii_alphabetic() {
+            let start = index;
+            while index < chars.len()
+                && (chars[index].is_ascii_alphanumeric()
+                    || chars[index] == '_'
+                    || chars[index] == '-')
+            {
+                index += 1;
+            }
+            let word: String = chars[start..index].iter().collect();
+            let mut lookahead = index;
+            while lookahead < chars.len() && chars[lookahead] == ' ' {
+                lookahead += 1;
+            }
+            let is_key = lookahead < chars.len()
+                && (chars[lookahead] == ':' || chars[lookahead] == '=');
+            let style = if is_key {
+                Style::default().fg(pal.accent_projects)
+            } else if matches!(word.as_str(), "true" | "false" | "null") {
+                Style::default().fg(pal.accent_skills)
+            } else {
+                Style::default().fg(Color::White)
+            };
+            spans.push(Span::styled(word, style));
+        } else {
+            spans.push(Span::styled(ch.to_string(), dims));
+            index += 1;
+        }
+    }
+    Line::from(spans)
+}
+
 fn draw_text_pane(
     frame: &mut Frame,
     area: Rect,
@@ -355,7 +600,9 @@ fn split_list_and_detail(area: Rect) -> Vec<Rect> {
 }
 
 fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
-    use crate::scanner::{civil_from_days, format_count, format_count_short, TokenTotals};
+    use crate::scanner::{
+        civil_from_days, format_count, format_count_short, provider_icon_for, TokenTotals,
+    };
     let pal = app.theme.palette();
     let s = app.lang.strings();
 
@@ -587,7 +834,21 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
             if total > 0 && bar_len == 0 {
                 bar_len = 1;
             }
+            let icon = provider_icon_for(
+                &row.company,
+                &row.provider,
+                &row.model,
+                &row.tool,
+                app.provider_icons,
+            );
             lines.push(Line::from(vec![
+                Span::styled(
+                    icon.glyph.to_string(),
+                    Style::default()
+                        .fg(Color::Rgb(icon.rgb.0, icon.rgb.1, icon.rgb.2))
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::raw("  "),
                 Span::styled(
                     format!("{:<40}", format!("{} — {}", row.company, row.model)),
                     Style::default().fg(Color::White),
@@ -687,6 +948,11 @@ fn draw_settings(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
             })
             .to_string(),
         ),
+        row(
+            5,
+            s.settings_provider_icons,
+            app.provider_icons.label().to_string(),
+        ),
         Line::raw(""),
         Line::from(Span::styled(s.settings_hint, Style::default().fg(pal.dim))),
         Line::from(Span::styled(
@@ -708,10 +974,16 @@ fn draw_welcome(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, area);
 
     let popup = centered_rect(78, 80, area);
+    let border_accent = [
+        pal.accent_dashboard,
+        pal.accent_projects,
+        pal.accent_skills,
+        pal.accent_tokens,
+    ][(app.anim_tick / 4) as usize % 4];
     let block = Block::default()
         .title(" Contexa ")
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(pal.border_focused))
+        .border_style(Style::default().fg(border_accent))
         .title_style(Style::default().add_modifier(Modifier::BOLD));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
@@ -725,13 +997,18 @@ fn draw_welcome(frame: &mut Frame, app: &App, area: Rect) {
         ])
         .split(inner);
 
+    let spinner = ["|", "/", "-", "\\"][(app.anim_tick % 4) as usize];
     let header = vec![
-        Line::from(Span::styled(
-            s.welcome_title.to_string(),
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ))
+        Line::from(vec![
+            Span::styled(spinner, Style::default().fg(pal.accent_dashboard)),
+            Span::raw(" "),
+            Span::styled(
+                s.welcome_title.to_string(),
+                Style::default()
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ])
         .alignment(Alignment::Center),
         Line::from(Span::styled(
             s.welcome_subtitle.to_string(),
@@ -931,7 +1208,12 @@ fn draw_recent(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     state.select(Some(app.recent_index));
     frame.render_stateful_widget(list, chunks[0], &mut state);
 
-    draw_detail(frame, app, chunks[1], Text::from(app.detail.clone()));
+    let detail_text = if app.detail_lines.is_empty() {
+        Text::from(app.detail.clone())
+    } else {
+        Text::from(app.detail_lines.clone())
+    };
+    draw_detail(frame, app, chunks[1], detail_text);
 }
 
 fn relative_time(ms: i64, lang: Lang) -> String {
@@ -1530,5 +1812,195 @@ mod tests {
         assert!(text.contains("fn recent"), "missing preview:\n{text}");
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn renders_config_diff_after_edit() {
+        let base =
+            std::env::temp_dir().join(format!("contexa-ui-diff-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let file = base.join("settings.json");
+        std::fs::write(&file, "{\"theme\":\"dark\",\"volume\":5}").unwrap();
+
+        let mut app = App::new();
+        app.lang = Lang::Pl;
+        app.scan.configs = vec![ConfigEntry {
+            tool: "Claude Code".to_string(),
+            path: file.clone(),
+            local: false,
+        }];
+        app.menu_items = vec![MenuItem::Config(0)];
+        app.selected = 0;
+        app.refresh_content(); // creates the snapshot baseline (v1)
+
+        std::fs::write(&file, "{\"theme\":\"light\",\"volume\":7,\"extra\":true}").unwrap();
+        app.config_diff_view = true;
+        app.refresh_content();
+
+        let text = render_text_sized(&mut app, 120, 40);
+        assert!(text.contains("+++"), "missing diff header:\n{text}");
+        assert!(text.contains("\"light\""), "missing new value:\n{text}");
+        assert!(text.contains("\"extra\""), "missing added key:\n{text}");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Manual screenshot generation (not part of the normal test run):
+    ///   cargo test --release screenshot_export -- --ignored
+    ///   python scripts/render_screenshots.py
+    /// Renders key screens into `target/screenshots/*.json` cell dumps.
+    #[test]
+    #[ignore = "manual screenshot generation"]
+    fn screenshot_export() {
+        fn color_to_hex(color: Color) -> String {
+            match color {
+                Color::Reset => "default".to_string(),
+                Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
+                Color::Black => "#000000".to_string(),
+                Color::Red => "#cd3131".to_string(),
+                Color::Green => "#00bc00".to_string(),
+                Color::Yellow => "#949400".to_string(),
+                Color::Blue => "#0067c0".to_string(),
+                Color::Magenta => "#bc00bc".to_string(),
+                Color::Cyan => "#008284".to_string(),
+                Color::Gray => "#9a9a9a".to_string(),
+                Color::DarkGray => "#5a5a5a".to_string(),
+                Color::LightRed => "#f14c4c".to_string(),
+                Color::LightGreen => "#23d18b".to_string(),
+                Color::LightYellow => "#f5f543".to_string(),
+                Color::LightBlue => "#3b9ae1".to_string(),
+                Color::LightMagenta => "#b4009e".to_string(),
+                Color::LightCyan => "#2cb5e8".to_string(),
+                Color::White => "#e5e5e5".to_string(),
+                Color::Indexed(index) => {
+                    let levels = [0u8, 95, 135, 175, 215, 255];
+                    let (r, g, b) = if index >= 232 {
+                        let v = 8 + (index - 232) * 10;
+                        (v, v, v)
+                    } else if index >= 16 {
+                        let n = index - 16;
+                        (
+                            levels[(n / 36) as usize],
+                            levels[((n / 6) % 6) as usize],
+                            levels[(n % 6) as usize],
+                        )
+                    } else {
+                        (index * 32, index * 32, index * 32)
+                    };
+                    format!("#{r:02x}{g:02x}{b:02x}")
+                }
+            }
+        }
+
+        fn setup_common(app: &mut App) {
+            app.lang = Lang::En;
+            app.theme = Theme::Midnight;
+            app.show_welcome = false;
+        }
+        fn setup_welcome(app: &mut App) {
+            setup_common(app);
+            app.show_welcome = true;
+            app.welcome_focus = WelcomeFocus::Language;
+            app.welcome_lang_index = Lang::En.index();
+            app.welcome_theme_index = Theme::Midnight.index();
+        }
+        fn setup_dashboard(app: &mut App) {
+            setup_common(app);
+            app.refresh_content();
+        }
+        fn setup_tokens(app: &mut App) {
+            setup_common(app);
+            app.jump_to_section(3);
+            app.token_period = TokenPeriod::Month;
+            app.refresh_content();
+        }
+        fn setup_projects(app: &mut App) {
+            setup_common(app);
+            app.jump_to_section(1);
+            if let Some(index) = app
+                .scan
+                .projects
+                .iter()
+                .position(|project| project.path.ends_with("Contexa"))
+            {
+                app.project_index = index;
+                app.refresh_content();
+            }
+        }
+        fn setup_skills(app: &mut App) {
+            setup_common(app);
+            let home =
+                std::env::temp_dir().join(format!("contexa-shots-{}", std::process::id()));
+            let root = home.join(".claude").join("skills");
+            for name in ["ui-review", "code-review", "token-saver"] {
+                if let Ok(template) = crate::scanner::find_skill_template(name) {
+                    let _ = crate::scanner::install_skill_template(template, &root);
+                }
+            }
+            app.scan.skills = crate::scanner::scan_skills(&home);
+            app.jump_to_section(2);
+        }
+        fn setup_config(app: &mut App) {
+            setup_common(app);
+            if let Some(position) = app
+                .menu_items
+                .iter()
+                .position(|item| matches!(item, MenuItem::Config(_)))
+            {
+                app.selected = position;
+                app.refresh_content();
+            }
+        }
+        fn setup_recent(app: &mut App) {
+            setup_common(app);
+            app.jump_to_section(5);
+        }
+
+        type SetupFn = fn(&mut App);
+        let screens: [(&str, SetupFn); 7] = [
+            ("welcome", setup_welcome),
+            ("dashboard", setup_dashboard),
+            ("tokens", setup_tokens),
+            ("projects", setup_projects),
+            ("skills", setup_skills),
+            ("config", setup_config),
+            ("recent", setup_recent),
+        ];
+
+        let out_dir = std::path::Path::new("target/screenshots");
+        std::fs::create_dir_all(out_dir).unwrap();
+        for (name, setup) in screens {
+            let mut app = App::new();
+            setup(&mut app);
+            let mut terminal = Terminal::new(TestBackend::new(140, 40)).unwrap();
+            terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+            let buffer = terminal.backend().buffer().clone();
+            let cells: Vec<serde_json::Value> = buffer
+                .content
+                .iter()
+                .map(|cell| {
+                    serde_json::json!({
+                        "ch": cell.symbol(),
+                        "fg": color_to_hex(cell.fg),
+                        "bg": color_to_hex(cell.bg),
+                        "bold": cell.modifier.contains(Modifier::BOLD),
+                        "italic": cell.modifier.contains(Modifier::ITALIC),
+                    })
+                })
+                .collect();
+            let json = serde_json::json!({
+                "name": name,
+                "cols": buffer.area.width,
+                "rows": buffer.area.height,
+                "panel": color_to_hex(app.theme.palette().panel),
+                "footer": color_to_hex(app.theme.palette().footer),
+                "cells": cells,
+            });
+            std::fs::write(
+                out_dir.join(format!("{name}.json")),
+                serde_json::to_string(&json).unwrap(),
+            )
+            .unwrap();
+        }
     }
 }
