@@ -1,0 +1,69 @@
+# Changelog
+
+All notable changes to Contexa are documented here.
+Versions follow [Semantic Versioning](https://semver.org).
+
+## [0.2.1] - 2026-12-13
+
+### Fixed — navigation
+- Focus-aware arrow keys everywhere: `←`/`→` (`h`/`l`) move between the
+  menu and the content pane, and cycle setting values, the token period,
+  config horizontal scrolling and tree actions inside panes.
+- List arrows scroll the detail pane at the list boundary instead of
+  dead-ending; all scroll offsets clamp to the content length.
+- `PgUp`/`PgDn`, `Home`/`End` and `g`/`G` work in the menu, in lists and
+  in text panes (page movement previously stepped by one).
+- Holding an arrow key now repeats on Windows (`Repeat` events handled,
+  `Release` still ignored to avoid double-stepping).
+- `Enter` first enters the pane from the menu, then activates the row.
+- Interactive file-tree browser (`t` in Projects): `←`/`→` collapse/expand
+  and jump between parent/child, `Home`/`End` jump to the first/last
+  entry, and the browser actually populates on open (it previously drew
+  empty until an unrelated refresh).
+
+### Fixed — editing
+- External editor: quote-aware command parsing (`"C:\Program Files\…\code.exe" --wait`),
+  `PATH`/`PATHEXT` resolution including `.cmd`/`.bat` shims via `cmd /C`,
+  and a platform-editor fallback (Notepad/`vi`) when the configured
+  editor cannot be launched. Missing files and non-zero editor exits are
+  reported instead of silently ignored.
+- Pressing `e` where nothing is editable now shows a notice.
+- Text prompts gained a real caret: `←`/`→`/`Home`/`End`/`Del`,
+  `Ctrl+U` clear, `Ctrl+W` delete word, `Ctrl+A`/`Ctrl+E`, and `Ctrl+C`
+  cancels the prompt instead of quitting.
+
+### Removed
+- Provider pixel/glyph icons from Tokens, the sidebar and config tiles
+  (plain text rows, `[Op]`-style text monograms remain), including the
+  provider-icon setting and the obsolete custom-font/icon assets.
+  In the same pass: Aider chat-history token reading was added,
+  Claude/Codex/OpenCode/Gemini token parsers were hardened, and the
+  config pane gained editor-style horizontal scrolling with line numbers.
+
+### Changed
+- Skills list shows only status, name and creator (`author:` frontmatter);
+  the bundled `contexa-control` skill is pinned first.
+- Project file tree is browsable interactively (`t`).
+
+### Tests
+- Coverage grew from 49 to 73 tests: navigation/focus, paging, tree
+  browser, text-input editing, editor launching, `handle_key` mapping,
+  CLI parsing and rendering.
+
+## [0.2.0] - 2026-12-13
+
+- Bundled `contexa-control` skill (auto-installed, pinned first) teaching
+  agents the Contexa CLI.
+- Animated token count-up, editor-style config horizontal scrolling with
+  line numbers and snapshot diff (`d`/`b`).
+- Provider icon experiments (superseded in 0.2.1).
+
+## [0.1.0] - 2026-12-13
+
+- First release: TUI command centre for AI tools — detected configs with
+  external-editor support and snapshot diffs, projects with quick summary
+  and file tree, skills catalogue with install/toggle, token usage by
+  day/week/month with heatmap and per-model breakdown (Claude Code, Codex,
+  OpenCode SQLite, Gemini CLI), recent changes with git diffs, 5 languages,
+  10 themes, welcome screen, help overlay, CLI/JSON mode for agents and
+  the GitHub-Releases self-updater.

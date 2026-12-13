@@ -27,17 +27,17 @@ Everything runs locally — no network calls (except the optional update check) 
 |---|---|
 | <img src="assets/screenshots/dashboard.png" alt="Dashboard"> | <img src="assets/screenshots/tokens.png" alt="Token usage"> |
 
-| Projects: quick summary & file tree | Config view with line numbers, wrapping and syntax colours |
+| Projects: quick summary & file tree | Interactive file-tree browser (`t`) |
 |---|---|
-| <img src="assets/screenshots/projects.png" alt="Projects"> | <img src="assets/screenshots/config.png" alt="Config"> |
+| <img src="assets/screenshots/projects.png" alt="Projects"> | <img src="assets/screenshots/tree.png" alt="File-tree browser"> |
 
-| Skills catalogue | Recent file changes |
+| Config view with line numbers and syntax colours | Skills: status, name, creator |
 |---|---|
-| <img src="assets/screenshots/skills.png" alt="Skills"> | <img src="assets/screenshots/recent.png" alt="Recent changes"> |
+| <img src="assets/screenshots/config.png" alt="Config"> | <img src="assets/screenshots/skills.png" alt="Skills"> |
 
-| Welcome screen: language & theme picker |
-|---|
-| <img src="assets/screenshots/welcome.png" alt="Welcome screen"> |
+| Recent file changes | Welcome screen: language & theme picker |
+|---|---|
+| <img src="assets/screenshots/recent.png" alt="Recent changes"> | <img src="assets/screenshots/welcome.png" alt="Welcome screen"> |
 
 ## Installation
 
@@ -52,7 +52,7 @@ Requires Rust (edition 2021):
 ```powershell
 cargo build --release
 .\target\release\contexa.exe
-cargo test --release    # 40 unit/integration tests
+cargo test --release    # 73 unit/integration tests (+1 ignored screenshot generator)
 ```
 
 On first launch (no settings file yet) Contexa shows a **welcome screen**: interface language (English, Polski, Español, Deutsch, Français — English preselected) and colour theme (Midnight, Forest, Sunset, Mono, Tokyonight, Catppuccin, Dracula, Gruvbox, Nord, Solarized), each with colour swatches. The choice is saved to `%APPDATA%\contexa\settings.json` and can be changed anytime in the **Settings** tab.
@@ -78,16 +78,16 @@ On startup (and on `r`) Contexa scans the disk. A tool appears only if its confi
 | Continue | `~/.continue/config.yaml` |
 | Zed | `%APPDATA%\Zed\settings.json` |
 
-Project-local configs in the current directory (`.claude/settings.json`, `.gemini/settings.json`, `.codex/config.toml`, `.aider.conf.yml`, `opencode.json(.jsonc)`) are also detected and marked `(local)`. Selecting an entry shows the full path and contents with line numbers, aligned wrapping for long lines, and light syntax colours (JSON is pretty-printed; invalid JSON is flagged).
+Project-local configs in the current directory (`.claude/settings.json`, `.gemini/settings.json`, `.codex/config.toml`, `.aider.conf.yml`, `opencode.json(.jsonc)`) are also detected and marked `(local)`. Selecting an entry shows the full path and contents with line numbers and light syntax colours (JSON is pretty-printed; invalid JSON is flagged). Long lines scroll horizontally like in an editor (`←`/`→`); press **`w`** to toggle wrapped rendering instead.
 
-Press **`e`** to open the file in your external editor (`$VISUAL`/`$EDITOR`, Notepad by default) — the TUI suspends while editing and rescans afterwards. Press **`d`** to toggle a coloured **diff against the saved snapshot** (added lines green, removed red, with old/new line numbers); **`b`** saves the current content as the new diff baseline. Snapshots live in `<config_dir>/contexa/snapshots/`.
+Press **`e`** to open the file in your external editor (`$VISUAL`/`$EDITOR` — quoted paths and `.cmd`/`.bat` shims supported, Notepad on Windows by default and as fallback when the configured editor cannot be launched) — the TUI suspends while editing and rescans afterwards. Press **`d`** to toggle a coloured **diff against the saved snapshot** (added lines green, removed red, with old/new line numbers); **`b`** saves the current content as the new diff baseline. Snapshots live in `<config_dir>/contexa/snapshots/`.
 
 ### Projects (`Projects`)
 
 Detected automatically: the current directory plus `~/Projects`, `~/Desktop`, `~/Documents`, `~/dev`, `~/src` (a directory counts as a project when it contains `Cargo.toml`, `package.json`, `go.mod`, `rules.md`, `.git`, …). For each project Contexa shows:
 
 - a **quick summary** — stack, package name, languages (root + `src/` only), entry points and git branch (cheap, bounded reads, cached until `r`),
-- a **coloured file tree** (depth ≤ 3, build artefacts and `.git` skipped; directories highlighted) — press **`t`** to browse it interactively (↑↓ move, `Enter`/`Space` expand/collapse, `e` edits the selected file),
+- a **coloured file tree** (depth ≤ 3, build artefacts and `.git` skipped; directories highlighted) — press **`t`** to browse it interactively (↑↓ move, `←`/`→` collapse/expand or jump to parent/child, `Enter`/`Space` toggle, `e` edits the selected file),
 - previews of **rules** (`rules.md`/`AGENTS.md`/`CLAUDE.md`) and **context memory** (`memory.md`, `.contexa/memory.md`).
 
 **`a`** adds a directory manually, **`x`** removes the selected project; the on-disk registry (`%APPDATA%\contexa\projects.json`) keeps removed scanned projects hidden across rescans. **`e`** opens the project's rules/memory/entry file in your editor.
@@ -108,7 +108,7 @@ Scanned from `~/.claude/skills`, `~/.config/opencode/skills` and other standard 
 
 The bundled **`contexa-control`** skill is pinned at the top of the list and auto-installed on first start — it teaches any agent the CLI commands, settings locations and conventions for driving Contexa. Skill rows show only the enabled status, the name and the creator (`author:` from the skill's frontmatter, `—` when unknown); the detail pane shows the same plus the `SKILL.md` preview. Press **`n`** in the Skills pane to create your own skill from scratch: type a name, Contexa slugifies it (`My Helper` → `my-helper`), creates the directory with a `SKILL.md` skeleton (frontmatter + TODO sections) and opens it in your editor right away. The same via CLI: `contexa skill create "My Helper" [--category X] [--description "..."] [--edit]`.
 
-Installed skills land in the primary skills root (`~/.claude/skills` or `~/.config/opencode/skills`), carry a `category:` frontmatter shown in the list, and are picked up automatically by the tools.
+Installed skills land in the primary skills root (`~/.claude/skills` or `~/.config/opencode/skills`) with a `category:` frontmatter entry, and are picked up automatically by the tools.
 
 ### Token usage (`Tokens`)
 
@@ -126,7 +126,7 @@ Files modified in the last 30 days across all detected projects (bounded walk, a
 
 ### Settings (`Settings`)
 
-Interface language, colour theme, reopening the welcome screen, **custom UI texts** (per-language override file `<config_dir>/contexa/texts/<lang>.json` editable via this row — e.g. `menu_dashboard`, `welcome_title`, `footer_quit`; missing keys fall back to built-ins, changes apply immediately) the **auto-update** toggle. Everything persists in `%APPDATA%\contexa\settings.json`.
+Interface language, colour theme, reopening the welcome screen, **custom UI texts** (per-language override file `<config_dir>/contexa/texts/<lang>.json` editable via this row — e.g. `menu_dashboard`, `welcome_title`, `footer_quit`; missing keys fall back to built-ins, changes apply immediately) and the **auto-update** toggle. Everything persists in `%APPDATA%\contexa\settings.json`.
 
 ## Controls
 
@@ -209,7 +209,7 @@ Troubleshooting: a missing config usually means its file does not exist yet in a
 ```powershell
 cargo test --release                              # unit + integration tests
 cargo build --release                             # binary: target\release\contexa.exe
-cargo clippy --release                            # lint
+cargo clippy --release --all-targets              # lint
 cargo test --release screenshot_export -- --ignored   # dump UI screens to target/screenshots/*.json
 python scripts/render_screenshots.py              # render PNGs into assets/screenshots/ (needs Pillow)
 ```
@@ -222,9 +222,8 @@ python scripts/render_screenshots.py              # render PNGs into assets/scre
 | `src/scanner.rs` | disk scanning: configs, projects, skills & catalogue, token logs, recent files, snapshots |
 | `src/updater.rs` | GitHub Releases check/download/verify (curl + built-in SHA-256) |
 | `assets/contexa.ico` | application icon (generated from `Logo.png`), embedded into the exe by `build.rs` |
-| `assets/icons/*.svg` | vector logos of AI vendors (Anthropic, DeepSeek, xAI, Z.AI, OpenCode, OpenRouter) |
-| `scripts/build_custom_font.py` | builds the patched PUA font (`U+E001`–`U+E006`) from those SVGs (needs `fonttools`) |
 | `scripts/render_screenshots.py` | renders TestBackend screen dumps to PNG screenshots (needs `Pillow`) |
+| `CHANGELOG.md` | release history |
 
 Releases are automated: pushing a `v*` tag runs the **Release** workflow (`.github/workflows/release.yml`), which tests, builds `contexa-windows-x64.exe` on Windows and publishes it to the GitHub Release — the exact asset the auto-updater downloads. The **CI** workflow (`.github/workflows/ci.yml`) tests and builds on every push to `main` and on pull requests.
 

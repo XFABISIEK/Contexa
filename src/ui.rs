@@ -2117,6 +2117,11 @@ mod tests {
                 app.refresh_content();
             }
         }
+        fn setup_tree(app: &mut App) {
+            setup_projects(app);
+            app.toggle_tree_mode();
+            app.tree_move(2);
+        }
         fn setup_skills(app: &mut App) {
             setup_common(app);
             let home =
@@ -2147,11 +2152,12 @@ mod tests {
         }
 
         type SetupFn = fn(&mut App);
-        let screens: [(&str, SetupFn); 7] = [
+        let screens: [(&str, SetupFn); 8] = [
             ("welcome", setup_welcome),
             ("dashboard", setup_dashboard),
             ("tokens", setup_tokens),
             ("projects", setup_projects),
+            ("tree", setup_tree),
             ("skills", setup_skills),
             ("config", setup_config),
             ("recent", setup_recent),
