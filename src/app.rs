@@ -2642,6 +2642,7 @@ impl App {
     }
 
     /// Finishes the count-up immediately (used by screenshot generation).
+    #[allow(dead_code)]
     pub fn settle_token_animation(&mut self) {
         self.token_anim_start = None;
     }
