@@ -596,6 +596,7 @@ pub struct Strings {
     pub notice_installed: &'static str,
     pub notice_created: &'static str,
     pub editor_prefix: &'static str,
+    pub err_no_file_to_edit: &'static str,
     pub empty_projects: &'static str,
     pub empty_skills: &'static str,
     pub err_empty_input: &'static str,
@@ -726,6 +727,7 @@ const STRINGS_EN: Strings = Strings {
     notice_installed: "Installed skill {}",
     notice_created: "Created skill {}",
     editor_prefix: "Editor",
+    err_no_file_to_edit: "No file to edit here (select a config, skill, project file or recent file first)",
     empty_projects: "No projects found. Press r to rescan after adding one.",
     empty_skills: "No local skills found. Press r to rescan.",
     err_empty_input: "empty input",
@@ -856,6 +858,7 @@ const STRINGS_PL: Strings = Strings {
     notice_installed: "Zainstalowano skill {}",
     notice_created: "Utworzono skill {}",
     editor_prefix: "Edytor",
+    err_no_file_to_edit: "Brak pliku do edycji tutaj (najpierw zaznacz config, skill, plik projektu albo ostatnią zmianę)",
     empty_projects: "Nie znaleziono projektów. Naciśnij r, aby przeskanować ponownie po dodaniu projektu.",
     empty_skills: "Nie znaleziono lokalnych skilli. Naciśnij r, aby przeskanować ponownie.",
     err_empty_input: "puste pole",
@@ -986,6 +989,7 @@ const STRINGS_ES: Strings = Strings {
     notice_installed: "Habilidad instalada {}",
     notice_created: "Habilidad creada {}",
     editor_prefix: "Editor",
+    err_no_file_to_edit: "Sin archivo para editar aquí (selecciona primero un config, skill, archivo de proyecto o reciente)",
     empty_projects: "No se encontraron proyectos. Pulsa r para volver a escanear tras añadir uno.",
     empty_skills: "No se encontraron habilidades locales. Pulsa r para volver a escanear.",
     err_empty_input: "campo vacío",
@@ -1117,6 +1121,7 @@ const STRINGS_DE: Strings = Strings {
     notice_installed: "Skill installiert: {}",
     notice_created: "Skill erstellt: {}",
     editor_prefix: "Editor",
+    err_no_file_to_edit: "Keine Datei zum Bearbeiten hier (erst eine Config, einen Skill, eine Projektdatei oder eine aktuelle Datei auswählen)",
     empty_projects: "Keine Projekte gefunden. Drücke r, um nach dem Hinzufügen erneut zu scannen.",
     empty_skills: "Keine lokalen Skills gefunden. Drücke r, um erneut zu scannen.",
     err_empty_input: "leeres Feld",
@@ -1247,6 +1252,7 @@ const STRINGS_FR: Strings = Strings {
     notice_installed: "Compétence installée : {}",
     notice_created: "Compétence créée : {}",
     editor_prefix: "Éditeur",
+    err_no_file_to_edit: "Aucun fichier à modifier ici (sélectionnez d’abord un config, une compétence, un fichier du projet ou un fichier récent)",
     empty_projects: "Aucun projet trouvé. Appuyez sur r pour rescanner après en avoir ajouté un.",
     empty_skills: "Aucune compétence locale trouvée. Appuyez sur r pour rescanner.",
     err_empty_input: "champ vide",
@@ -1285,6 +1291,9 @@ pub struct App {
     /// Active text prompt, if any (see `InputKind`).
     pub input_kind: Option<InputKind>,
     pub input_buffer: String,
+    /// Caret position in `input_buffer`, counted in chars (0..=len).
+    /// Arrows/Home/End move it; typing inserts at the caret.
+    pub input_cursor: usize,
     pub input_error: Option<String>,
     /// One-line transient message shown in the footer (cleared on next key).
     pub notice: Option<String>,
@@ -1363,6 +1372,7 @@ impl App {
             token_period: TokenPeriod::Day,
             input_kind: None,
             input_buffer: String::new(),
+            input_cursor: 0,
             input_error: None,
             notice: None,
             pending_edit: None,
@@ -1545,84 +1555,317 @@ impl App {
         self.nav(1);
     }
 
+    /// Highest useful body scroll (last line of the Dashboard/config body).
+    fn max_body_scroll(&self) -> u16 {
+        line_count(&self.body)
+    }
+
+    /// Highest useful detail scroll (last line of the detail pane).
+    fn max_detail_scroll(&self) -> u16 {
+        if self.detail_lines.is_empty() {
+            line_count(&self.detail)
+        } else {
+            u16::try_from(self.detail_lines.len()).unwrap_or(u16::MAX)
+        }
+    }
+
     fn nav(&mut self, delta: i32) {
         match self.focus {
             Focus::Menu => self.move_menu(delta),
             Focus::Content => match self.selected_item() {
                 MenuItem::Projects => {
-                    self.project_index = step_index(self.project_index, delta, self.scan.projects.len());
-                    self.detail_scroll = 0;
-                    self.refresh_content();
+                    let len = self.scan.projects.len();
+                    let next = self.nav_list(delta, self.project_index, len);
+                    let changed = next != self.project_index;
+                    self.project_index = next;
+                    self.refresh_if_changed(changed);
                 }
                 MenuItem::Skills => {
-                    self.skill_index = step_index(self.skill_index, delta, self.scan.skills.len());
-                    self.detail_scroll = 0;
-                    self.refresh_content();
+                    let len = self.scan.skills.len();
+                    let next = self.nav_list(delta, self.skill_index, len);
+                    let changed = next != self.skill_index;
+                    self.skill_index = next;
+                    self.refresh_if_changed(changed);
                 }
                 MenuItem::Recent => {
                     let len = self.recent_files.as_ref().map(|f| f.len()).unwrap_or(0);
-                    self.recent_index = step_index(self.recent_index, delta, len);
-                    self.detail_scroll = 0;
-                    self.refresh_content();
+                    let next = self.nav_list(delta, self.recent_index, len);
+                    let changed = next != self.recent_index;
+                    self.recent_index = next;
+                    self.refresh_if_changed(changed);
                 }
                 MenuItem::Settings => {
                     self.settings_index = step_index(self.settings_index, delta, 5);
                 }
                 _ => {
-                    self.scroll = step_scroll(self.scroll, delta);
+                    let max = self.max_body_scroll();
+                    self.scroll = step_scroll(self.scroll, delta, max);
                 }
             },
         }
     }
 
+    /// Moves a content list selection by `delta`, returning the new
+    /// index. When the selection is already at the boundary in that
+    /// direction (or the list is empty), the arrow key scrolls the
+    /// detail pane instead of doing nothing — previously Down on the
+    /// last item was a dead end and the detail could only be scrolled
+    /// with PgUp/PgDn.
+    fn nav_list(&mut self, delta: i32, index: usize, len: usize) -> usize {
+        let next = step_index(index, delta, len);
+        if next != index {
+            self.detail_scroll = 0;
+        } else {
+            let max = self.max_detail_scroll();
+            self.detail_scroll = step_scroll(self.detail_scroll, delta, max);
+        }
+        next
+    }
+
+    /// Callers store the `nav_list` result into the index field first
+    /// (refresh_content reads the fields), then call this to re-render
+    /// the detail only when the selection actually changed.
+    fn refresh_if_changed(&mut self, changed: bool) {
+        if changed {
+            self.refresh_content();
+        }
+    }
+
     fn move_menu(&mut self, delta: i32) {
+        self.move_menu_steps(delta.signum(), delta.unsigned_abs());
+    }
+
+    /// Moves the sidebar selection by `steps` navigable items (skipping
+    /// spacers/headers). Partial moves land on the last navigable item
+    /// reached; when there is none (e.g. Down on the last section with
+    /// only the non-navigable header below), the selection stays put.
+    fn move_menu_steps(&mut self, direction: i32, steps: u32) {
         let len = self.menu_items.len();
-        if len == 0 {
+        if len == 0 || steps == 0 {
             return;
         }
+        let original = self.selected;
         let mut index = self.selected as i32;
-        loop {
-            let next = index + delta;
+        let mut target = original;
+        let mut moved = 0u32;
+        while moved < steps {
+            let next = index + direction;
             if next < 0 || next as usize >= len {
-                return; // at the boundary: stay put
+                break;
             }
             index = next;
             if self.menu_items[index as usize].is_navigable() {
-                break;
+                moved += 1;
+                target = index as usize;
             }
         }
-        self.selected = index as usize;
-        self.scroll = 0;
-        self.detail_scroll = 0;
-        self.refresh_content();
+        if target != original {
+            self.selected = target;
+            self.scroll = 0;
+            self.detail_scroll = 0;
+            self.refresh_content();
+        }
     }
 
-    /// PageUp/PageDown amount is supplied by the caller.
-    pub fn scroll_by(&mut self, delta: i16) {
+    /// Left arrow / `h`: context action in the content pane (cycle a
+    /// setting, previous token period, scroll a config left); in panes
+    /// without one, or in the menu, it moves focus back to the sidebar.
+    pub fn nav_left(&mut self) {
+        match self.focus {
+            Focus::Menu => {}
+            Focus::Content => match self.selected_item() {
+                MenuItem::Settings => self.cycle_setting(-1),
+                MenuItem::Tokens => self.cycle_token_period(-1),
+                MenuItem::Config(_) => self.config_hscroll_by(-1),
+                _ => self.focus = Focus::Menu,
+            },
+        }
+    }
+
+    /// Right arrow / `l`: enters the content pane from the menu; in the
+    /// content pane it performs the section's rightward action (cycle a
+    /// setting, next token period, scroll a config right, open the
+    /// project tree browser).
+    pub fn nav_right(&mut self) {
+        match self.focus {
+            Focus::Menu => self.focus = Focus::Content,
+            Focus::Content => match self.selected_item() {
+                MenuItem::Settings => self.cycle_setting(1),
+                MenuItem::Tokens => self.cycle_token_period(1),
+                MenuItem::Config(_) => self.config_hscroll_by(1),
+                MenuItem::Projects => self.toggle_tree_mode(),
+                _ => {}
+            },
+        }
+    }
+
+    fn config_hscroll_by(&mut self, delta: i32) {
+        if delta > 0 {
+            self.config_hscroll = self.config_hscroll.saturating_add(4);
+        } else {
+            self.config_hscroll = self.config_hscroll.saturating_sub(4);
+        }
+    }
+
+    /// Enter key: from the menu it enters the content pane; in the
+    /// content pane it activates the focused row (settings value,
+    /// project tree, skill toggle).
+    pub fn activate(&mut self) {
+        if self.focus == Focus::Menu {
+            self.focus = Focus::Content;
+            return;
+        }
         match self.selected_item() {
-            MenuItem::Projects | MenuItem::Skills => {
-                self.detail_scroll = step_scroll_by(self.detail_scroll, delta);
+            MenuItem::Settings => self.activate_setting(),
+            MenuItem::Projects => self.toggle_tree_mode(),
+            MenuItem::Skills => self.toggle_skill(),
+            _ => {}
+        }
+    }
+
+    /// PgUp/PgDn, focus-aware: moves the menu or the list selection by
+    /// page in menu/list panes (falling back to detail scrolling at the
+    /// boundary), scrolls text panes, ends up on the first/last setting.
+    /// `delta` is the signed page count (sign = direction).
+    pub fn page_move(&mut self, delta: i32) {
+        if self.focus == Focus::Menu {
+            self.move_menu_steps(delta.signum(), delta.unsigned_abs());
+            return;
+        }
+        match self.selected_item() {
+            MenuItem::Projects => {
+                let len = self.scan.projects.len();
+                let next = self.nav_list(delta, self.project_index, len);
+                let changed = next != self.project_index;
+                self.project_index = next;
+                self.refresh_if_changed(changed);
+            }
+            MenuItem::Skills => {
+                let len = self.scan.skills.len();
+                let next = self.nav_list(delta, self.skill_index, len);
+                let changed = next != self.skill_index;
+                self.skill_index = next;
+                self.refresh_if_changed(changed);
+            }
+            MenuItem::Recent => {
+                let len = self.recent_files.as_ref().map(|f| f.len()).unwrap_or(0);
+                let next = self.nav_list(delta, self.recent_index, len);
+                let changed = next != self.recent_index;
+                self.recent_index = next;
+                self.refresh_if_changed(changed);
+            }
+            MenuItem::Settings => {
+                self.settings_index = if delta > 0 { 4 } else { 0 };
             }
             _ => {
-                self.scroll = step_scroll_by(self.scroll, delta);
+                let max = self.max_body_scroll();
+                self.scroll = step_scroll(self.scroll, delta, max);
             }
         }
     }
 
-    pub fn scroll_to_top(&mut self) {
-        self.scroll = 0;
-        self.detail_scroll = 0;
+    /// Home / `g`: first menu item in menu focus, first list item or top
+    /// of the detail in content focus, top of a text pane otherwise.
+    pub fn go_top(&mut self) {
+        if self.focus == Focus::Menu {
+            if let Some(index) = self
+                .menu_items
+                .iter()
+                .position(|item| item.is_navigable())
+            {
+                if index != self.selected {
+                    self.selected = index;
+                    self.scroll = 0;
+                    self.detail_scroll = 0;
+                    self.refresh_content();
+                }
+            }
+            return;
+        }
+        match self.selected_item() {
+            MenuItem::Projects if !self.scan.projects.is_empty() => {
+                self.project_index = 0;
+                self.detail_scroll = 0;
+                self.refresh_content();
+            }
+            MenuItem::Skills if !self.scan.skills.is_empty() => {
+                self.skill_index = 0;
+                self.detail_scroll = 0;
+                self.refresh_content();
+            }
+            MenuItem::Recent
+                if self
+                    .recent_files
+                    .as_ref()
+                    .map(|f| !f.is_empty())
+                    .unwrap_or(false) =>
+            {
+                self.recent_index = 0;
+                self.detail_scroll = 0;
+                self.refresh_content();
+            }
+            MenuItem::Settings => self.settings_index = 0,
+            MenuItem::Projects | MenuItem::Skills | MenuItem::Recent => {
+                self.detail_scroll = 0;
+            }
+            _ => self.scroll = 0,
+        }
     }
 
-    pub fn scroll_to_bottom(&mut self) {
+    /// End / `G`: mirror of `go_top` for the last item / bottom.
+    pub fn go_bottom(&mut self) {
+        if self.focus == Focus::Menu {
+            if let Some(index) = self
+                .menu_items
+                .iter()
+                .rposition(|item| item.is_navigable())
+            {
+                if index != self.selected {
+                    self.selected = index;
+                    self.scroll = 0;
+                    self.detail_scroll = 0;
+                    self.refresh_content();
+                }
+            }
+            return;
+        }
         match self.selected_item() {
+            MenuItem::Projects if !self.scan.projects.is_empty() => {
+                self.project_index = self.scan.projects.len() - 1;
+                self.detail_scroll = 0;
+                self.refresh_content();
+            }
+            MenuItem::Skills if !self.scan.skills.is_empty() => {
+                self.skill_index = self.scan.skills.len() - 1;
+                self.detail_scroll = 0;
+                self.refresh_content();
+            }
+            MenuItem::Recent => {
+                if let Some(files) = &self.recent_files {
+                    if !files.is_empty() {
+                        self.recent_index = files.len() - 1;
+                        self.detail_scroll = 0;
+                        self.refresh_content();
+                        return;
+                    }
+                }
+                self.detail_scroll = self.max_detail_scroll();
+            }
+            MenuItem::Settings => self.settings_index = 4,
             MenuItem::Projects | MenuItem::Skills => {
-                self.detail_scroll = line_count(&self.detail);
+                self.detail_scroll = self.max_detail_scroll();
             }
             _ => {
-                self.scroll = line_count(&self.body);
+                let max = self.max_body_scroll();
+                self.scroll = max;
             }
         }
+    }
+
+    /// Help-overlay scrolling, clamped to the help text length.
+    pub fn help_scroll_by(&mut self, delta: i32) {
+        let max = line_count(self.lang.strings().help_text);
+        self.help_scroll = step_scroll(self.help_scroll, delta, max);
     }
 
     /// Enable/disable the currently highlighted skill. Persisted to
@@ -1720,6 +1963,86 @@ impl App {
     fn begin_input(&mut self, kind: InputKind) {
         self.input_kind = Some(kind);
         self.input_buffer.clear();
+        self.input_cursor = 0;
+        self.input_error = None;
+    }
+
+    fn input_char_len(&self) -> usize {
+        self.input_buffer.chars().count()
+    }
+
+    fn input_clamp_cursor(&mut self) {
+        let len = self.input_char_len();
+        if self.input_cursor > len {
+            self.input_cursor = len;
+        }
+    }
+
+    pub fn input_move_left(&mut self) {
+        self.input_cursor = self.input_cursor.saturating_sub(1);
+    }
+
+    pub fn input_move_right(&mut self) {
+        let len = self.input_char_len();
+        if self.input_cursor < len {
+            self.input_cursor += 1;
+        }
+    }
+
+    pub fn input_home(&mut self) {
+        self.input_cursor = 0;
+    }
+
+    pub fn input_end(&mut self) {
+        self.input_cursor = self.input_char_len();
+    }
+
+    /// Deletes the char at the caret (Delete key).
+    pub fn input_delete(&mut self) {
+        self.input_clamp_cursor();
+        let byte = self
+            .input_buffer
+            .char_indices()
+            .nth(self.input_cursor)
+            .map(|(index, _)| index);
+        if let Some(byte) = byte {
+            let next = self.input_buffer[byte..]
+                .chars()
+                .next()
+                .map(|ch| byte + ch.len_utf8())
+                .unwrap_or(byte);
+            self.input_buffer.replace_range(byte..next, "");
+            self.input_error = None;
+        }
+    }
+
+    /// Clears the whole line (Ctrl+U).
+    pub fn input_clear(&mut self) {
+        self.input_buffer.clear();
+        self.input_cursor = 0;
+        self.input_error = None;
+    }
+
+    /// Deletes the word before the caret (Ctrl+W): trailing spaces first,
+    /// then back to the previous space or path separator (`/` or `\`).
+    pub fn input_delete_word_before(&mut self) {
+        self.input_clamp_cursor();
+        let before: Vec<char> = self.input_buffer.chars().take(self.input_cursor).collect();
+        let mut keep = before.len();
+        while keep > 0 && before[keep - 1] == ' ' {
+            keep -= 1;
+        }
+        while keep > 0 && !matches!(before[keep - 1], ' ' | '/' | '\\') {
+            keep -= 1;
+        }
+        let remaining: String = self
+            .input_buffer
+            .chars()
+            .take(keep)
+            .chain(self.input_buffer.chars().skip(self.input_cursor))
+            .collect();
+        self.input_buffer = remaining;
+        self.input_cursor = keep;
         self.input_error = None;
     }
 
@@ -1749,18 +2072,31 @@ impl App {
         if ch.is_control() {
             return;
         }
-        self.input_buffer.push(ch);
+        self.input_clamp_cursor();
+        let byte = self
+            .input_buffer
+            .char_indices()
+            .nth(self.input_cursor)
+            .map(|(index, _)| index)
+            .unwrap_or(self.input_buffer.len());
+        self.input_buffer.insert(byte, ch);
+        self.input_cursor += 1;
         self.input_error = None;
     }
 
     pub fn input_backspace(&mut self) {
-        self.input_buffer.pop();
-        self.input_error = None;
+        self.input_clamp_cursor();
+        if self.input_cursor == 0 {
+            return;
+        }
+        self.input_cursor -= 1;
+        self.input_delete();
     }
 
     pub fn cancel_input(&mut self) {
         self.input_kind = None;
         self.input_buffer.clear();
+        self.input_cursor = 0;
         self.input_error = None;
     }
 
@@ -1820,6 +2156,7 @@ impl App {
                     // Two-step flow: now ask for a template name.
                     self.input_kind = Some(InputKind::InstallSkillName(category.to_string()));
                     self.input_buffer.clear();
+                    self.input_cursor = 0;
                     self.input_error = None;
                     return;
                 } else {
@@ -2066,7 +2403,8 @@ impl App {
                 .scan
                 .configs
                 .get(index)
-                .map(|config| config.path.clone()),
+                .map(|config| config.path.clone())
+                .filter(|path| path.is_file()),
             MenuItem::Projects => {
                 if self.tree_mode {
                     self.tree_selected_path()
@@ -2095,15 +2433,23 @@ impl App {
                 .scan
                 .skills
                 .get(self.skill_index)
-                .map(|skill| skill.preview_path.clone()),
+                .map(|skill| skill.preview_path.clone())
+                .filter(|path| path.is_file()),
             MenuItem::Recent => self
                 .selected_recent()
                 .map(|file| file.path.clone())
                 .filter(|path| path.is_file()),
             _ => None,
         };
-        if let Some(path) = target {
-            self.pending_edit = Some(path);
+        match target {
+            Some(path) => self.pending_edit = Some(path),
+            // Pressing `e` where there is nothing to edit (Dashboard,
+            // Tokens, Settings, a directory in the tree, a project
+            // without rules/memory markers) used to silently do
+            // nothing, which read as a broken editor. Say so.
+            None => {
+                self.notice = Some(self.lang.strings().err_no_file_to_edit.to_string());
+            }
         }
     }
 
@@ -2280,7 +2626,10 @@ impl App {
                 self.save_settings();
                 self.refresh_content();
             }
-            2 if delta > 0 => self.open_welcome(),
+            // Action rows react to either arrow direction (Enter too):
+            // previously Left on these rows silently did nothing.
+            2 => self.open_welcome(),
+            3 => self.open_texts_editor(),
             4 => {
                 self.auto_update = !self.auto_update;
                 self.save_settings();
@@ -2300,22 +2649,6 @@ impl App {
             2 => self.open_welcome(),
             3 => self.open_texts_editor(),
             _ => self.cycle_setting(1),
-        }
-    }
-
-    /// Left/right arrows: period in Tokens, value change in Settings.
-    pub fn cycle_right(&mut self, delta: i32) {
-        match self.selected_item() {
-            MenuItem::Tokens => self.cycle_token_period(delta),
-            MenuItem::Settings => self.cycle_setting(delta),
-            MenuItem::Config(_) => {
-                if delta > 0 {
-                    self.config_hscroll = self.config_hscroll.saturating_add(4);
-                } else {
-                    self.config_hscroll = self.config_hscroll.saturating_sub(4);
-                }
-            }
-            _ => {}
         }
     }
 
@@ -2716,6 +3049,15 @@ impl App {
     pub fn toggle_tree_mode(&mut self) {
         if self.selected_item() == MenuItem::Projects {
             self.tree_mode = !self.tree_mode;
+            if self.tree_mode {
+                // The tree lives in the content pane; focus it so the
+                // border/highlight reflect where the keys go, and build
+                // the entry list now — otherwise the browser would draw
+                // empty (nothing else calls refresh_content on the
+                // keypress path).
+                self.focus = Focus::Content;
+                self.refresh_content();
+            }
         }
     }
 
@@ -2738,7 +3080,57 @@ impl App {
             } else {
                 self.tree_collapsed.insert(entry.path.clone());
             }
+            // Collapsing shrinks the visible list: keep the cursor valid.
+            let len = self.visible_tree_entries().len();
+            self.tree_cursor = clamp_index(self.tree_cursor, len);
         }
+    }
+
+    /// Right arrow in the tree: expands a collapsed directory, or moves
+    /// into the first child of an expanded directory.
+    pub fn tree_right(&mut self) {
+        let visible = self.visible_tree_entries();
+        let Some(entry) = visible.get(self.tree_cursor).cloned() else {
+            return;
+        };
+        if entry.is_dir && entry.has_children {
+            if entry.expanded {
+                self.tree_cursor += 1; // first child is next in the flat list
+            } else {
+                self.tree_toggle_expand();
+            }
+        }
+    }
+
+    /// Left arrow in the tree: collapses an expanded directory, or jumps
+    /// to the parent directory of the current entry.
+    pub fn tree_left(&mut self) {
+        let visible = self.visible_tree_entries();
+        let Some(entry) = visible.get(self.tree_cursor).cloned() else {
+            return;
+        };
+        if entry.is_dir && entry.has_children && entry.expanded {
+            self.tree_toggle_expand();
+            return;
+        }
+        if entry.depth > 1 {
+            // Nearest preceding directory one level up.
+            for (index, candidate) in visible.iter().enumerate().take(self.tree_cursor).rev() {
+                if candidate.depth == entry.depth - 1 && candidate.is_dir {
+                    self.tree_cursor = index;
+                    return;
+                }
+            }
+        }
+    }
+
+    pub fn tree_home(&mut self) {
+        self.tree_cursor = 0;
+    }
+
+    pub fn tree_end(&mut self) {
+        let len = self.visible_tree_entries().len();
+        self.tree_cursor = len.saturating_sub(1);
     }
 
     pub fn tree_selected_path(&self) -> Option<PathBuf> {
@@ -3577,26 +3969,22 @@ fn step_index(index: usize, delta: i32, len: usize) -> usize {
         return 0;
     }
     if delta > 0 {
-        (index + 1).min(len - 1)
+        index.saturating_add(delta as usize).min(len - 1)
     } else {
-        index.saturating_sub(1)
+        index.saturating_sub(delta.unsigned_abs() as usize)
     }
 }
 
-fn step_scroll(scroll: u16, delta: i32) -> u16 {
-    if delta > 0 {
-        scroll.saturating_add(1)
-    } else {
-        scroll.saturating_sub(1)
-    }
-}
-
-fn step_scroll_by(scroll: u16, delta: i16) -> u16 {
-    if delta > 0 {
+/// Scroll offset moved by `delta` lines, clamped to `0..=max` so repeated
+/// arrow presses can never scroll past the end of the content into a
+/// blank void (the old unbounded scroll made panes look "stuck").
+fn step_scroll(scroll: u16, delta: i32, max: u16) -> u16 {
+    let moved = if delta > 0 {
         scroll.saturating_add(delta as u16)
     } else {
-        scroll.saturating_sub(delta.unsigned_abs())
-    }
+        scroll.saturating_sub(delta.unsigned_abs() as u16)
+    };
+    moved.min(max)
 }
 
 fn line_count(text: &str) -> u16 {
@@ -3996,6 +4384,398 @@ mod tests {
         assert!(names.contains(&"root.txt".to_string()), "visible: {names:?}");
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn step_helpers_respect_magnitude_and_clamp() {
+        assert_eq!(step_index(0, 10, 20), 10);
+        assert_eq!(step_index(18, 10, 20), 19);
+        assert_eq!(step_index(5, -3, 20), 2);
+        assert_eq!(step_index(1, -10, 20), 0);
+        assert_eq!(step_index(0, 1, 0), 0);
+        assert_eq!(step_scroll(9, 5, 10), 10);
+        assert_eq!(step_scroll(5, -2, 10), 3);
+        assert_eq!(step_scroll(0, -1, 10), 0);
+    }
+
+    fn temp_project(base_name: &str) -> (PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("contexa-{base_name}-{}", std::process::id()));
+        let proj = base.join("proj");
+        std::fs::create_dir_all(proj.join("a/c")).unwrap();
+        std::fs::write(proj.join("a/b.txt"), "b").unwrap();
+        std::fs::write(proj.join("a/c/d.txt"), "d").unwrap();
+        std::fs::write(proj.join("root.txt"), "r").unwrap();
+        (base, proj)
+    }
+
+    #[test]
+    fn arrows_move_focus_and_cycle_only_in_content() {
+        let mut app = app_with_configs(1);
+        // Tokens section with the sidebar focused: Right only moves
+        // focus into the pane; it must not change the period yet.
+        app.selected = 3; // Tokens
+        app.focus = Focus::Menu;
+        app.token_period = TokenPeriod::Day;
+        app.nav_right();
+        assert_eq!(app.focus, Focus::Content);
+        assert_eq!(app.token_period, TokenPeriod::Day);
+        // Now Right cycles the period; Left cycles back.
+        app.nav_right();
+        assert_eq!(app.token_period, TokenPeriod::Week);
+        app.nav_left();
+        assert_eq!(app.token_period, TokenPeriod::Day);
+        // Left in a pane without a left-action returns focus to the menu.
+        app.selected = 0; // Dashboard
+        app.refresh_content();
+        app.nav_left();
+        assert_eq!(app.focus, Focus::Menu);
+        // Left in the menu is a no-op (does not quit, does not move).
+        app.nav_left();
+        assert_eq!(app.selected_item(), MenuItem::Dashboard);
+    }
+
+    #[test]
+    fn content_list_arrows_scroll_detail_at_boundary() {
+        let base =
+            std::env::temp_dir().join(format!("contexa-navlist-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let preview = base.join("SKILL.md");
+        let body = (0..30)
+            .map(|line| format!("line {line}\n"))
+            .collect::<String>();
+        std::fs::write(&preview, &body).unwrap();
+
+        let mut app = App::new();
+        app.scan.skills = (0..2)
+            .map(|i| SkillEntry {
+                name: format!("skill{i}"),
+                path: base.clone(),
+                preview_path: preview.clone(),
+                description: None,
+                category: None,
+                author: None,
+                enabled: true,
+            })
+            .collect();
+        app.menu_items = vec![MenuItem::Skills];
+        app.selected = 0;
+        app.focus = Focus::Content;
+        app.skill_index = 1; // last item
+        app.refresh_content();
+
+        // Down on the last item no longer dead-ends: detail scrolls.
+        app.nav_down();
+        assert_eq!(app.skill_index, 1);
+        assert_eq!(app.detail_scroll, 1);
+        // Repeated Down clamps at the end of the detail instead of
+        // scrolling into a blank void.
+        for _ in 0..100 {
+            app.nav_down();
+        }
+        assert!(app.detail_scroll <= app.max_detail_scroll());
+        assert!(app.detail_scroll > 1);
+        // Up moves the selection again and resets the detail scroll.
+        app.nav_up();
+        assert_eq!(app.skill_index, 0);
+        assert_eq!(app.detail_scroll, 0);
+        // Up on the first item scrolls the detail up (clamped at 0).
+        app.nav_up();
+        assert_eq!(app.skill_index, 0);
+        assert_eq!(app.detail_scroll, 0);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn page_and_home_end_work_in_menu_and_lists() {
+        let mut app = app_with_configs(2);
+        // Menu focus: PgDn moves five navigable sections.
+        app.page_move(5);
+        assert_eq!(app.selected_item(), MenuItem::Recent);
+        app.page_move(-5);
+        assert_eq!(app.selected_item(), MenuItem::Dashboard);
+        app.go_bottom();
+        assert_eq!(app.selected_item(), MenuItem::Config(1));
+        app.go_top();
+        assert_eq!(app.selected_item(), MenuItem::Dashboard);
+
+        // Content focus on a project list: page moves the selection,
+        // Home/End jump to the first/last project.
+        let (base, proj) = temp_project("navpage");
+        app.scan.projects = (0..10)
+            .map(|i| crate::scanner::ProjectEntry {
+                name: format!("proj{i}"),
+                path: proj.join(format!("p{i}")),
+                markers: Vec::new(),
+                rules: None,
+                context: None,
+            })
+            .collect();
+        app.menu_items = vec![MenuItem::Projects];
+        app.selected = 0;
+        app.focus = Focus::Content;
+        app.project_index = 0;
+        app.refresh_content();
+        app.page_move(5);
+        assert_eq!(app.project_index, 5);
+        app.page_move(-5);
+        assert_eq!(app.project_index, 0);
+        app.go_bottom();
+        assert_eq!(app.project_index, 9);
+        app.go_top();
+        assert_eq!(app.project_index, 0);
+        // Settings rows: Up/Down clamp to the five rows.
+        app.menu_items = vec![MenuItem::Settings];
+        app.selected = 0;
+        app.settings_index = 4;
+        app.refresh_content();
+        app.nav_down();
+        assert_eq!(app.settings_index, 4);
+        app.nav_up();
+        assert_eq!(app.settings_index, 3);
+        app.go_top();
+        assert_eq!(app.settings_index, 0);
+        app.go_bottom();
+        assert_eq!(app.settings_index, 4);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn dashboard_scroll_is_clamped_to_body() {
+        let mut app = App::new();
+        app.menu_items = vec![MenuItem::Dashboard];
+        app.selected = 0;
+        app.focus = Focus::Content;
+        app.refresh_content();
+        app.body = "a\nb\nc".to_string();
+        for _ in 0..10 {
+            app.nav_down();
+        }
+        assert_eq!(app.scroll, 3);
+        app.go_top();
+        assert_eq!(app.scroll, 0);
+        app.go_bottom();
+        assert_eq!(app.scroll, 3);
+    }
+
+    #[test]
+    fn activate_enters_content_before_acting() {
+        let mut app = App::new();
+        let path = PathBuf::from(r"C:\fake\skills\activate-demo");
+        app.scan.skills = vec![SkillEntry {
+            name: "activate-demo".to_string(),
+            path: path.clone(),
+            preview_path: path.clone(),
+            description: None,
+            category: None,
+            author: None,
+            enabled: true,
+        }];
+        app.menu_items = vec![MenuItem::Skills];
+        app.selected = 0;
+        app.focus = Focus::Menu;
+        // First Enter only moves focus (previously it toggled the skill
+        // straight from the menu).
+        app.activate();
+        assert_eq!(app.focus, Focus::Content);
+        assert!(app.scan.skills[0].enabled);
+        // Second Enter toggles.
+        app.activate();
+        assert!(!app.scan.skills[0].enabled);
+        // Restore the real skill-state file.
+        app.skill_state.remove(&path.to_string_lossy().into_owned());
+        save_skill_state(&app.skill_state);
+    }
+
+    #[test]
+    fn settings_right_in_menu_only_focuses() {
+        let mut app = App::new();
+        app.menu_items = vec![MenuItem::Settings];
+        app.selected = 0;
+        app.focus = Focus::Menu;
+        app.settings_index = 2; // "show welcome screen again"
+        app.refresh_content();
+        app.nav_right();
+        assert_eq!(app.focus, Focus::Content);
+        assert!(!app.show_welcome);
+        app.nav_right();
+        assert!(app.show_welcome);
+        app.show_welcome = false;
+        // Left activates action rows too.
+        app.nav_left();
+        assert!(app.show_welcome);
+        app.show_welcome = false;
+    }
+
+    #[test]
+    fn tree_left_right_home_end_and_page_magnitude() {
+        let (base, proj) = temp_project("treenav");
+        let mut app = App::new();
+        app.scan.projects = vec![crate::scanner::ProjectEntry {
+            name: "demo".to_string(),
+            path: proj.clone(),
+            markers: Vec::new(),
+            rules: None,
+            context: None,
+        }];
+        app.menu_items = vec![MenuItem::Projects];
+        app.selected = 0;
+        app.project_index = 0;
+        app.toggle_tree_mode();
+        assert_eq!(app.focus, Focus::Content);
+        app.refresh_content();
+
+        let len = app.visible_tree_entries().len();
+        assert!(len >= 4, "entries: {:?}", app.visible_tree_entries());
+        // Page magnitude actually moves by that many entries now.
+        app.tree_move(10);
+        assert_eq!(app.tree_cursor, len - 1);
+        app.tree_home();
+        assert_eq!(app.tree_cursor, 0);
+        app.tree_end();
+        assert_eq!(app.tree_cursor, len - 1);
+
+        // Left on the expanded root dir collapses it; Right re-expands.
+        app.tree_home();
+        assert_eq!(app.visible_tree_entries()[0].name, "a");
+        app.tree_left();
+        let names: Vec<String> = app
+            .visible_tree_entries()
+            .iter()
+            .map(|entry| entry.name.clone())
+            .collect();
+        assert!(!names.contains(&"b.txt".to_string()), "visible: {names:?}");
+        app.tree_right(); // re-expands the collapsed dir (cursor stays)
+        assert_eq!(app.tree_cursor, 0);
+        // Right on the expanded dir moves into its first child.
+        app.tree_right();
+        assert_eq!(app.tree_cursor, 1);
+        // Left on a file jumps back to the parent directory.
+        let file_index = app
+            .visible_tree_entries()
+            .iter()
+            .position(|entry| entry.name == "b.txt")
+            .expect("b.txt visible");
+        app.tree_cursor = file_index;
+        app.tree_left();
+        assert_eq!(app.tree_cursor, 0);
+        assert_eq!(app.visible_tree_entries()[0].name, "a");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn text_input_cursor_edits_in_the_middle() {
+        let mut app = App::new();
+        app.menu_items = vec![MenuItem::Projects];
+        app.selected = 0;
+        app.begin_add_project();
+        for ch in "abc".chars() {
+            app.input_push_char(ch);
+        }
+        assert_eq!(app.input_buffer, "abc");
+        assert_eq!(app.input_cursor, 3);
+        app.input_move_left();
+        app.input_move_left();
+        app.input_push_char('X');
+        assert_eq!(app.input_buffer, "aXbc");
+        assert_eq!(app.input_cursor, 2);
+        app.input_backspace(); // deletes X
+        assert_eq!(app.input_buffer, "abc");
+        app.input_delete(); // deletes b
+        assert_eq!(app.input_buffer, "ac");
+        app.input_home();
+        app.input_push_char('Z');
+        assert_eq!(app.input_buffer, "Zac");
+        app.input_end();
+        app.input_push_char('!');
+        assert_eq!(app.input_buffer, "Zac!");
+        // Unicode-safe caret movement and deletion.
+        app.input_clear();
+        app.input_push_char('ą');
+        app.input_push_char('ć');
+        app.input_move_left();
+        app.input_backspace();
+        assert_eq!(app.input_buffer, "ć");
+        // Ctrl+W-style word deletion stops at path separators.
+        app.input_clear();
+        for ch in "foo/bar baz".chars() {
+            app.input_push_char(ch);
+        }
+        app.input_delete_word_before();
+        assert_eq!(app.input_buffer, "foo/bar ");
+        app.input_delete_word_before();
+        assert_eq!(app.input_buffer, "foo/");
+        app.cancel_input();
+        assert_eq!(app.input_cursor, 0);
+        assert!(!app.input_active());
+    }
+
+    #[test]
+    fn request_edit_queues_existing_files_and_notices_otherwise() {
+        let base = std::env::temp_dir().join(format!("contexa-edit-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let config_file = base.join("config.json");
+        std::fs::write(&config_file, "{}").unwrap();
+        let rules = base.join("RULES.md");
+        std::fs::write(&rules, "# rules\n").unwrap();
+
+        let mut app = App::new();
+        // Dashboard: no file → notice, no editor launch.
+        app.menu_items = vec![MenuItem::Dashboard];
+        app.selected = 0;
+        app.request_edit();
+        assert!(app.take_edit_request().is_none());
+        assert!(app.notice.is_some());
+
+        // Existing config file → queued.
+        app.scan.configs = vec![ConfigEntry {
+            tool: "Demo".to_string(),
+            path: config_file.clone(),
+            local: false,
+        }];
+        app.menu_items = vec![MenuItem::Config(0)];
+        app.selected = 0;
+        app.notice = None;
+        app.request_edit();
+        assert_eq!(app.take_edit_request(), Some(config_file.clone()));
+
+        // Config that vanished from disk → notice instead of launching
+        // an editor on a missing path.
+        app.scan.configs[0].path = base.join("gone.json");
+        app.request_edit();
+        assert!(app.take_edit_request().is_none());
+        assert!(app.notice.is_some());
+
+        // Project rules file → queued.
+        app.scan.projects = vec![crate::scanner::ProjectEntry {
+            name: "demo".to_string(),
+            path: base.clone(),
+            markers: Vec::new(),
+            rules: Some(rules.clone()),
+            context: None,
+        }];
+        app.menu_items = vec![MenuItem::Projects];
+        app.selected = 0;
+        app.project_index = 0;
+        app.tree_mode = false;
+        app.request_edit();
+        assert_eq!(app.take_edit_request(), Some(rules));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn help_scroll_is_clamped() {
+        let mut app = App::new();
+        app.help_scroll_by(10000);
+        assert_eq!(
+            app.help_scroll,
+            line_count(app.lang.strings().help_text)
+        );
+        app.help_scroll_by(-10000);
+        assert_eq!(app.help_scroll, 0);
     }
 
     #[test]

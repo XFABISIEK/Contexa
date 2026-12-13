@@ -82,10 +82,13 @@ fn run(terminal: &mut Terminal<CrosstermBackend<Stdout>>, app: &mut App) -> io::
             app.anim_tick += 1;
         }
         match event {
-            // Windows fix: only handle Press. Terminals there also emit
-            // Release (and Repeat) events; reacting to them would make the
-            // cursor skip (double-step) on every keypress.
-            Some(Event::Key(key)) if key.kind == KeyEventKind::Press => {
+            // Windows terminals emit Press + Release per keypress (and
+            // Repeat while a key is held). Handling Release too would
+            // double-step the cursor; ignoring Repeat made holding an
+            // arrow key useless. Handle Press and Repeat, ignore Release.
+            Some(Event::Key(key))
+                if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
+            {
                 handle_key(app, key.code, key.modifiers);
             }
             // Resize, animation tick (and anything else) falls through to a redraw.
@@ -135,6 +138,38 @@ fn run(terminal: &mut Terminal<CrosstermBackend<Stdout>>, app: &mut App) -> io::
 fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     app.notice = None;
 
+    // Text input captures every key first (typing "q" must not quit, and
+    // Ctrl+R must not rescan in the middle of typing a path). Inside the
+    // prompt, Ctrl+C cancels the prompt instead of quitting the app.
+    if app.input_active() {
+        if modifiers.contains(KeyModifiers::CONTROL) {
+            match code {
+                KeyCode::Char('c') => app.cancel_input(),
+                KeyCode::Char('u') => app.input_clear(),
+                KeyCode::Char('w') => app.input_delete_word_before(),
+                KeyCode::Char('a') => app.input_home(),
+                KeyCode::Char('e') => app.input_end(),
+                _ => {}
+            }
+            return;
+        }
+        match code {
+            KeyCode::Esc => app.cancel_input(),
+            KeyCode::Enter => app.submit_input(),
+            KeyCode::Backspace => app.input_backspace(),
+            KeyCode::Char(ch) => app.input_push_char(ch),
+            // Caret movement inside the prompt (previously arrows were
+            // dead keys while typing, so a typo meant retyping all).
+            KeyCode::Left => app.input_move_left(),
+            KeyCode::Right => app.input_move_right(),
+            KeyCode::Delete => app.input_delete(),
+            KeyCode::Home => app.input_home(),
+            KeyCode::End => app.input_end(),
+            _ => {}
+        }
+        return;
+    }
+
     if modifiers.contains(KeyModifiers::CONTROL) {
         match code {
             KeyCode::Char('c') | KeyCode::Char('q') => {
@@ -147,18 +182,6 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             }
             _ => {}
         }
-    }
-
-    // Text input captures every key (typing "q" must not quit).
-    if app.input_active() {
-        match code {
-            KeyCode::Esc => app.cancel_input(),
-            KeyCode::Enter => app.submit_input(),
-            KeyCode::Backspace => app.input_backspace(),
-            KeyCode::Char(ch) => app.input_push_char(ch),
-            _ => {}
-        }
-        return;
     }
 
     if app.show_welcome {
@@ -177,11 +200,17 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
 
     if app.tree_mode && app.selected_item() == app::MenuItem::Projects {
         match code {
-            KeyCode::Esc | KeyCode::Char('t') => app.toggle_tree_mode(),
+            KeyCode::Esc | KeyCode::Char('t') | KeyCode::Char('q') => app.toggle_tree_mode(),
             KeyCode::Up | KeyCode::Char('k') => app.tree_move(-1),
             KeyCode::Down | KeyCode::Char('j') => app.tree_move(1),
             KeyCode::PageUp => app.tree_move(-10),
             KeyCode::PageDown => app.tree_move(10),
+            KeyCode::Home | KeyCode::Char('g') => app.tree_home(),
+            KeyCode::End | KeyCode::Char('G') => app.tree_end(),
+            // Left collapses / jumps to the parent, Right expands /
+            // enters the first child (previously both were dead keys).
+            KeyCode::Left | KeyCode::Char('h') => app.tree_left(),
+            KeyCode::Right | KeyCode::Char('l') => app.tree_right(),
             KeyCode::Enter | KeyCode::Char(' ') => app.tree_toggle_expand(),
             KeyCode::Char('e') => app.request_edit(),
             _ => {}
@@ -194,15 +223,13 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('?') | KeyCode::Enter => {
                 app.show_help = false;
             }
-            KeyCode::Up | KeyCode::Char('k') => {
-                app.help_scroll = app.help_scroll.saturating_sub(1);
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                app.help_scroll = app.help_scroll.saturating_add(1);
-            }
-            KeyCode::PageUp => app.help_scroll = app.help_scroll.saturating_sub(5),
-            KeyCode::PageDown => app.help_scroll = app.help_scroll.saturating_add(5),
-            KeyCode::Home => app.help_scroll = 0,
+            KeyCode::Up | KeyCode::Char('k') => app.help_scroll_by(-1),
+            KeyCode::Down | KeyCode::Char('j') => app.help_scroll_by(1),
+            KeyCode::PageUp => app.help_scroll_by(-5),
+            KeyCode::PageDown | KeyCode::Char(' ') => app.help_scroll_by(5),
+            KeyCode::Home | KeyCode::Char('g') => app.help_scroll = 0,
+            KeyCode::End | KeyCode::Char('G') => app.help_scroll_by(i32::MAX),
+            KeyCode::Left | KeyCode::Right => app.help_scroll_by(0),
             _ => {}
         }
         return;
@@ -221,8 +248,8 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         }
         KeyCode::Up | KeyCode::Char('k') => app.nav_up(),
         KeyCode::Down | KeyCode::Char('j') => app.nav_down(),
-        KeyCode::Left => app.cycle_right(-1),
-        KeyCode::Right => app.cycle_right(1),
+        KeyCode::Left => app.nav_left(),
+        KeyCode::Right => app.nav_right(),
         KeyCode::Char('d') => app.press_d(),
         KeyCode::Char('w') => app.press_w(),
         KeyCode::Char('m') => app.set_token_period(TokenPeriod::Month),
@@ -230,7 +257,8 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             app.show_help = true;
             app.help_scroll = 0;
         }
-        KeyCode::Char('h') | KeyCode::Char('l') => app.toggle_focus(),
+        KeyCode::Char('h') => app.nav_left(),
+        KeyCode::Char('l') => app.nav_right(),
         KeyCode::Char('1') => app.jump_to_section(0),
         KeyCode::Char('2') => app.jump_to_section(1),
         KeyCode::Char('3') => app.jump_to_section(2),
@@ -245,64 +273,240 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Char('a') => app.begin_add_project(),
         KeyCode::Char('i') => app.begin_install_skill(),
         KeyCode::Char('x') | KeyCode::Delete => app.remove_selected_project(),
-        KeyCode::PageUp => app.scroll_by(-5),
-        KeyCode::PageDown => app.scroll_by(5),
-        KeyCode::Home | KeyCode::Char('g') => app.scroll_to_top(),
-        KeyCode::End | KeyCode::Char('G') => app.scroll_to_bottom(),
+        KeyCode::PageUp => app.page_move(-5),
+        KeyCode::PageDown => app.page_move(5),
+        KeyCode::Home | KeyCode::Char('g') => app.go_top(),
+        KeyCode::End | KeyCode::Char('G') => app.go_bottom(),
         KeyCode::Char(' ') => app.toggle_skill(),
-        KeyCode::Enter => {
-            if app.selected_item() == app::MenuItem::Settings && app.focus == Focus::Content {
-                app.activate_setting();
-            } else if app.selected_item() == app::MenuItem::Skills {
-                app.toggle_skill();
-            } else if app.focus == Focus::Menu {
-                app.focus = Focus::Content;
-            }
-        }
+        KeyCode::Enter => app.activate(),
         _ => {}
     }
 }
 
 // --- External editor ---------------------------------------------------------
 
-/// Editor command line: `$VISUAL`, else `$EDITOR`, else `notepad.exe`
-/// (Windows) / `vi`. May contain arguments, e.g. `code --wait`.
+/// Shell-like split of an editor command line, honouring single and
+/// double quotes. A backslash only escapes a quote/backslash (so Windows
+/// paths such as `C:\Program Files\...\code.exe` survive intact, and a
+/// quoted program path with spaces stays one token):
+/// `"C:\Program Files\Code\code.exe" --wait` →
+/// `["C:\Program Files\Code\code.exe", "--wait"]`.
+fn split_editor_command(value: &str) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut has_token = false;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    let mut chars = value.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if escaped {
+            current.push(ch);
+            has_token = true;
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' if !in_single => {
+                if matches!(chars.peek(), Some('"') | Some('\\') | Some('\'')) {
+                    escaped = true;
+                } else {
+                    current.push(ch);
+                    has_token = true;
+                }
+            }
+            '\'' if !in_double => {
+                in_single = !in_single;
+                has_token = true;
+            }
+            '"' if !in_single => {
+                in_double = !in_double;
+                has_token = true;
+            }
+            c if c.is_whitespace() && !in_single && !in_double => {
+                if has_token {
+                    parts.push(std::mem::take(&mut current));
+                    has_token = false;
+                }
+            }
+            _ => {
+                current.push(ch);
+                has_token = true;
+            }
+        }
+    }
+    if has_token {
+        parts.push(current);
+    }
+    parts
+}
+
+fn fallback_editor() -> Vec<String> {
+    if cfg!(windows) {
+        vec!["notepad.exe".to_string()]
+    } else {
+        vec!["vi".to_string()]
+    }
+}
+
+/// Editor command line: `$VISUAL`, else `$EDITOR`, else the platform
+/// fallback. May contain arguments, e.g. `code --wait`.
 fn resolve_editor(visual: Option<&str>, editor: Option<&str>) -> Vec<String> {
     let chosen = visual
         .filter(|value| !value.trim().is_empty())
         .or_else(|| editor.filter(|value| !value.trim().is_empty()));
     match chosen {
-        Some(value) => value
-            .split_whitespace()
-            .map(|part| part.to_string())
-            .collect(),
-        None => {
-            if cfg!(windows) {
-                vec!["notepad.exe".to_string()]
+        Some(value) => {
+            let parts = split_editor_command(value);
+            if parts.is_empty() {
+                fallback_editor()
             } else {
-                vec!["vi".to_string()]
+                parts
             }
         }
+        None => fallback_editor(),
+    }
+}
+
+/// Ordered editor candidates: the configured editor first, then the
+/// platform fallback (used when the configured program cannot even be
+/// launched, e.g. `code` installed only as a `code.cmd` shim that is not
+/// on PATH — falling back keeps `e` working instead of silently failing).
+fn editor_candidates(visual: Option<&str>, editor: Option<&str>) -> Vec<Vec<String>> {
+    let mut candidates = vec![resolve_editor(visual, editor)];
+    let fallback = fallback_editor();
+    if !candidates.contains(&fallback) {
+        candidates.push(fallback);
+    }
+    candidates
+}
+
+/// Finds a bare program name in `dirs`, trying each extension in order
+/// (Windows `PATHEXT`: `.EXE;.CMD;.BAT;.COM`). Names containing a path
+/// separator are used as given (with an extension probe if the file
+/// itself is missing). Pure and injectable for tests.
+fn resolve_program_in(
+    program: &str,
+    dirs: &[std::path::PathBuf],
+    extensions: &[&str],
+) -> std::path::PathBuf {
+    let path = std::path::Path::new(program);
+    let has_separator = program.contains('/') || program.contains('\\');
+    if has_separator || path.is_absolute() {
+        if path.is_file() {
+            return path.to_path_buf();
+        }
+        for ext in extensions {
+            let candidate =
+                path.with_extension(ext.trim_start_matches('.').to_ascii_lowercase());
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+        return path.to_path_buf();
+    }
+    for dir in dirs {
+        let candidate = dir.join(program);
+        if candidate.is_file() {
+            return candidate;
+        }
+        for ext in extensions {
+            let with_ext = dir.join(format!(
+                "{program}.{}",
+                ext.trim_start_matches('.').to_ascii_lowercase()
+            ));
+            if with_ext.is_file() {
+                return with_ext;
+            }
+        }
+    }
+    path.to_path_buf()
+}
+
+fn resolve_program(program: &str) -> std::path::PathBuf {
+    let dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
+        .map(|value| std::env::split_paths(&value).collect())
+        .unwrap_or_default();
+    let extensions: Vec<String> = match std::env::var("PATHEXT") {
+        Ok(value) if cfg!(windows) => value
+            .split(';')
+            .map(|ext| ext.trim().to_string())
+            .filter(|ext| !ext.is_empty())
+            .collect(),
+        _ => Vec::new(),
+    };
+    let ext_refs: Vec<&str> = extensions.iter().map(|s| s.as_str()).collect();
+    resolve_program_in(program, &dirs, &ext_refs)
+}
+
+fn is_batch_file(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
+        .unwrap_or(false)
+}
+
+/// Builds the actual process invocation. Batch shims (`.cmd`/`.bat`,
+/// e.g. VS Code's `code.cmd`) cannot be started directly on Windows;
+/// they must go through `cmd /C`.
+fn editor_invocation(
+    resolved: &std::path::Path,
+    rest: &[String],
+    file: &std::path::Path,
+) -> (std::path::PathBuf, Vec<std::ffi::OsString>) {
+    let mut args: Vec<std::ffi::OsString> = Vec::new();
+    if is_batch_file(resolved) {
+        args.push(std::ffi::OsString::from("/C"));
+        args.push(resolved.as_os_str().to_os_string());
+        args.extend(rest.iter().map(std::ffi::OsString::from));
+        args.push(file.as_os_str().to_os_string());
+        (std::path::PathBuf::from("cmd"), args)
+    } else {
+        args.extend(rest.iter().map(std::ffi::OsString::from));
+        args.push(file.as_os_str().to_os_string());
+        (resolved.to_path_buf(), args)
+    }
+}
+
+enum EditorFailure {
+    /// The program could not be launched at all → try the next candidate.
+    Spawn(String),
+    /// The program ran but failed → do not fall back.
+    Exited(String),
+}
+
+fn run_editor_parts(parts: &[String], path: &std::path::Path) -> Result<(), EditorFailure> {
+    let Some((program, rest)) = parts.split_first() else {
+        return Err(EditorFailure::Spawn("no editor configured".to_string()));
+    };
+    let resolved = resolve_program(program);
+    let (exe, args) = editor_invocation(&resolved, rest, path);
+    let status = Command::new(&exe)
+        .args(&args)
+        .status()
+        .map_err(|err| EditorFailure::Spawn(format!("failed to launch {program}: {err}")))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(EditorFailure::Exited(format!("{program} exited with {status}")))
     }
 }
 
 fn open_editor(path: &std::path::Path) -> Result<(), String> {
+    if !path.is_file() {
+        return Err(format!("file not found: {}", path.display()));
+    }
     let visual = std::env::var("VISUAL").ok();
     let editor = std::env::var("EDITOR").ok();
-    let parts = resolve_editor(visual.as_deref(), editor.as_deref());
-    let Some((program, args)) = parts.split_first() else {
-        return Err("no editor configured".to_string());
-    };
-    let status = Command::new(program)
-        .args(args)
-        .arg(path)
-        .status()
-        .map_err(|err| format!("failed to launch {program}: {err}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("{program} exited with {status}"))
+    let mut last_error = "no editor configured".to_string();
+    for parts in editor_candidates(visual.as_deref(), editor.as_deref()) {
+        match run_editor_parts(&parts, path) {
+            Ok(()) => return Ok(()),
+            Err(EditorFailure::Spawn(error)) => last_error = error,
+            Err(EditorFailure::Exited(error)) => return Err(error),
+        }
     }
+    Err(last_error)
 }
 
 // --- CLI mode (for AI agents and scripts) -----------------------------------
@@ -905,7 +1109,12 @@ fn execute_cli(command: CliCommand) -> i32 {
                 Ok(dir) => {
                     let file = dir.join("SKILL.md");
                     if edit && !json {
-                        let _ = open_editor(&file);
+                        if let Err(error) = open_editor(&file) {
+                            return cli_error(
+                                json,
+                                format!("created {} but editor failed: {error}", dir.display()),
+                            );
+                        }
                     }
                     cli_print(
                         json,
@@ -1160,6 +1369,295 @@ mod cli_tests {
         assert!(parse_cli(&args(&["bogus"])).is_err());
         assert!(parse_cli(&args(&["tokens", "--period"])).is_err());
         assert!(parse_cli(&args(&["skill", "install"])).is_err());
+    }
+
+    #[test]
+    fn split_editor_command_quotes_windows_paths() {
+        assert_eq!(
+            split_editor_command("code --wait"),
+            vec!["code".to_string(), "--wait".to_string()]
+        );
+        // A quoted program path with spaces must stay one token, and
+        // the backslashes of the path must survive.
+        assert_eq!(
+            split_editor_command(r#""C:\Program Files\Code\code.exe" --wait"#),
+            vec![
+                r"C:\Program Files\Code\code.exe".to_string(),
+                "--wait".to_string()
+            ]
+        );
+        assert_eq!(
+            split_editor_command("'my editor' --flag 'two words'"),
+            vec![
+                "my editor".to_string(),
+                "--flag".to_string(),
+                "two words".to_string()
+            ]
+        );
+        // Backslash before a quote inside double quotes escapes it.
+        assert_eq!(
+            split_editor_command(r#""a\"b" x"#),
+            vec![r#"a"b"#.to_string(), "x".to_string()]
+        );
+        assert!(split_editor_command("   ").is_empty());
+        assert_eq!(
+            resolve_editor(Some(r#""C:\Program Files\e.exe" -w"#), Some("vim")),
+            vec![r"C:\Program Files\e.exe".to_string(), "-w".to_string()]
+        );
+    }
+
+    #[test]
+    fn editor_candidates_fall_back_once() {
+        let candidates = editor_candidates(Some("code --wait"), None);
+        assert_eq!(candidates.len(), 2);
+        assert_eq!(candidates[0], vec!["code".to_string(), "--wait".to_string()]);
+        // No configuration → single platform fallback, no duplicate.
+        let fallback = editor_candidates(None, None);
+        assert_eq!(fallback.len(), 1);
+    }
+
+    #[test]
+    fn resolve_program_in_finds_exe_and_cmd_shims() {
+        let dir = std::env::temp_dir().join(format!("contexa-editor-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("code.cmd"), "").unwrap();
+        std::fs::write(dir.join("vim.exe"), "").unwrap();
+        let dirs = vec![dir.clone()];
+        let exts = [".EXE", ".CMD", ".BAT"];
+        assert_eq!(
+            resolve_program_in("code", &dirs, &exts),
+            dir.join("code.cmd")
+        );
+        assert_eq!(resolve_program_in("vim", &dirs, &exts), dir.join("vim.exe"));
+        assert_eq!(
+            resolve_program_in("missing-tool", &dirs, &exts),
+            std::path::PathBuf::from("missing-tool")
+        );
+        // A full path is used as given.
+        let full = dir.join("vim.exe");
+        assert_eq!(
+            resolve_program_in(full.to_str().unwrap(), &dirs, &exts),
+            full
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn editor_invocation_wraps_batch_files_only() {
+        let file = std::path::Path::new(r"C:\tmp\config.json");
+        let (exe, args) = editor_invocation(
+            std::path::Path::new(r"C:\Tools\code.cmd"),
+            &["--wait".to_string()],
+            file,
+        );
+        assert_eq!(exe, std::path::PathBuf::from("cmd"));
+        assert_eq!(args[0], "/C");
+        assert_eq!(args[1], r"C:\Tools\code.cmd");
+        assert_eq!(args[args.len() - 1], r"C:\tmp\config.json");
+
+        let (exe, args) = editor_invocation(
+            std::path::Path::new(r"C:\Tools\code.exe"),
+            &["--wait".to_string()],
+            file,
+        );
+        assert_eq!(exe, std::path::PathBuf::from(r"C:\Tools\code.exe"));
+        assert_eq!(args.len(), 2);
+        assert_eq!(args[0], "--wait");
+    }
+
+    #[test]
+    fn open_editor_reports_missing_file() {
+        let missing = std::env::temp_dir()
+            .join(format!("contexa-no-such-file-{}.json", std::process::id()));
+        let error = open_editor(&missing).unwrap_err();
+        assert!(error.contains("file not found"), "error: {error}");
+    }
+
+    #[test]
+    fn parse_cli_more_commands_and_errors() {
+        assert_eq!(
+            parse_cli(&args(&["tokens", "--month"])).unwrap(),
+            CliCommand::Tokens {
+                period: TokenPeriod::Month,
+                json: false
+            }
+        );
+        assert_eq!(
+            parse_cli(&args(&["update", "--check", "--json"])).unwrap(),
+            CliCommand::Update {
+                check_only: true,
+                json: true
+            }
+        );
+        assert_eq!(
+            parse_cli(&args(&["recent", "--json"])).unwrap(),
+            CliCommand::Recent { json: true }
+        );
+        assert_eq!(
+            parse_cli(&args(&["edit-config", "opencode"])).unwrap(),
+            CliCommand::EditConfig {
+                query: "opencode".to_string(),
+                json: false
+            }
+        );
+        assert_eq!(
+            parse_cli(&args(&["skill", "create", "x", "--description", "hi there"])).unwrap(),
+            CliCommand::SkillCreate {
+                name: "x".to_string(),
+                category: None,
+                description: Some("hi there".to_string()),
+                edit: false,
+                json: false
+            }
+        );
+        // Last toggle flag wins.
+        assert_eq!(
+            parse_cli(&args(&["skill", "toggle", "demo", "--on", "--off"])).unwrap(),
+            CliCommand::SkillToggle {
+                name: "demo".to_string(),
+                enabled: Some(false),
+                json: false
+            }
+        );
+        assert!(parse_cli(&args(&["tokens", "--bogus"])).is_err());
+        assert!(parse_cli(&args(&["status", "extra"])).is_err());
+        assert!(parse_cli(&args(&["project", "add"])).is_err());
+        assert!(parse_cli(&args(&["skill", "bogus"])).is_err());
+        assert!(parse_cli(&args(&["update", "--bogus"])).is_err());
+    }
+
+    #[test]
+    fn handle_key_arrows_and_focus_in_menu_and_settings() {
+        let mut app = App::new();
+        app.lang = app::Lang::En;
+        app.menu_items = vec![
+            app::MenuItem::Dashboard,
+            app::MenuItem::Settings,
+        ];
+        app.selected = 0;
+        app.focus = app::Focus::Menu;
+        app.settings_index = 2;
+        // Down in the menu moves the section.
+        handle_key(&mut app, KeyCode::Down, KeyModifiers::NONE);
+        assert_eq!(app.selected_item(), app::MenuItem::Settings);
+        // Right in the menu only enters the pane (row 2 = welcome row
+        // must not fire yet).
+        handle_key(&mut app, KeyCode::Right, KeyModifiers::NONE);
+        assert_eq!(app.focus, app::Focus::Content);
+        assert!(!app.show_welcome);
+        // Right again activates the focused row.
+        handle_key(&mut app, KeyCode::Right, KeyModifiers::NONE);
+        assert!(app.show_welcome);
+        app.show_welcome = false;
+        // Up/Down move between settings rows; Esc returns to the menu.
+        handle_key(&mut app, KeyCode::Up, KeyModifiers::NONE);
+        assert_eq!(app.settings_index, 1);
+        handle_key(&mut app, KeyCode::Char('j'), KeyModifiers::NONE);
+        assert_eq!(app.settings_index, 2);
+        handle_key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+        assert_eq!(app.focus, app::Focus::Menu);
+        assert!(!app.should_quit);
+        // Esc in the menu quits (pre-existing behaviour, pinned here).
+        handle_key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn handle_key_tree_mode_populates_and_navigates() {
+        let base =
+            std::env::temp_dir().join(format!("contexa-handle-tree-{}", std::process::id()));
+        let proj = base.join("proj");
+        std::fs::create_dir_all(proj.join("sub")).unwrap();
+        std::fs::write(proj.join("sub/file.txt"), "x").unwrap();
+        std::fs::write(proj.join("top.txt"), "y").unwrap();
+
+        let mut app = App::new();
+        app.scan.projects = vec![scanner::ProjectEntry {
+            name: "demo".to_string(),
+            path: proj.clone(),
+            markers: Vec::new(),
+            rules: None,
+            context: None,
+        }];
+        app.menu_items = vec![app::MenuItem::Projects];
+        app.selected = 0;
+        app.project_index = 0;
+        app.focus = app::Focus::Menu;
+
+        // `t` alone must populate the browser (regression: it used to
+        // draw an empty tree until some unrelated refresh happened).
+        handle_key(&mut app, KeyCode::Char('t'), KeyModifiers::NONE);
+        assert!(app.tree_mode);
+        assert!(!app.visible_tree_entries().is_empty());
+        // Down moves the cursor; Right/Left expand and collapse.
+        handle_key(&mut app, KeyCode::Down, KeyModifiers::NONE);
+        assert_eq!(app.tree_cursor, 1);
+        handle_key(&mut app, KeyCode::Up, KeyModifiers::NONE);
+        assert_eq!(app.tree_cursor, 0);
+        handle_key(&mut app, KeyCode::Right, KeyModifiers::NONE);
+        assert_eq!(app.tree_cursor, 1); // into the first child
+        // `e` on a file queues it for the editor.
+        let file_index = app
+            .visible_tree_entries()
+            .iter()
+            .position(|entry| entry.name == "file.txt")
+            .expect("file.txt visible");
+        app.tree_cursor = file_index;
+        handle_key(&mut app, KeyCode::Char('e'), KeyModifiers::NONE);
+        assert_eq!(
+            app.take_edit_request(),
+            Some(proj.join("sub/file.txt"))
+        );
+        // Esc leaves the tree browser without quitting.
+        handle_key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+        assert!(!app.tree_mode);
+        assert!(!app.should_quit);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn handle_key_text_input_captures_keys_and_cursor() {
+        let mut app = App::new();
+        app.menu_items = vec![app::MenuItem::Projects];
+        app.selected = 0;
+        handle_key(&mut app, KeyCode::Char('a'), KeyModifiers::NONE);
+        assert!(app.input_active());
+        // Typing q/r must not quit/refresh while the prompt is open.
+        handle_key(&mut app, KeyCode::Char('q'), KeyModifiers::NONE);
+        handle_key(&mut app, KeyCode::Char('r'), KeyModifiers::NONE);
+        assert!(!app.should_quit);
+        assert_eq!(app.input_buffer, "qr");
+        // Arrows move the caret; typing inserts in the middle.
+        handle_key(&mut app, KeyCode::Left, KeyModifiers::NONE);
+        handle_key(&mut app, KeyCode::Char('X'), KeyModifiers::NONE);
+        assert_eq!(app.input_buffer, "qXr");
+        // Enter submits: a nonexistent path keeps the prompt open with
+        // an error instead of closing or crashing.
+        handle_key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        assert!(app.input_active());
+        assert!(app.input_error.is_some());
+        // Ctrl+C cancels the prompt instead of quitting the app.
+        handle_key(
+            &mut app,
+            KeyCode::Char('c'),
+            KeyModifiers::CONTROL,
+        );
+        assert!(!app.input_active());
+        assert!(!app.should_quit);
+    }
+
+    #[test]
+    fn handle_key_help_overlay_scrolls_and_closes() {
+        let mut app = App::new();
+        handle_key(&mut app, KeyCode::Char('?'), KeyModifiers::NONE);
+        assert!(app.show_help);
+        handle_key(&mut app, KeyCode::Down, KeyModifiers::NONE);
+        assert_eq!(app.help_scroll, 1);
+        handle_key(&mut app, KeyCode::PageDown, KeyModifiers::NONE);
+        assert_eq!(app.help_scroll, 6);
+        handle_key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+        assert!(!app.show_help);
     }
 
     #[test]

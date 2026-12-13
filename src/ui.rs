@@ -1280,8 +1280,8 @@ fn draw_tree_browser(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(separator, area);
 
     let hint = match app.lang {
-        Lang::Pl => "Drzewko: ↑↓ ruch · Enter/Spacja rozwiń/zwiń · e edytuj plik · Esc wyjście",
-        _ => "Tree: ↑↓ move · Enter/Space expand/collapse · e edit file · Esc exit",
+        Lang::Pl => "Drzewko: ↑↓ ruch · ←→ zwiń/rozwijaj · Enter/Space przełącz · e edytuj plik · Esc wyjście",
+        _ => "Tree: ↑↓ move · ←→ collapse/expand · Enter/Space toggle · e edit file · Esc exit",
     };
     let mut lines: Vec<Line> = vec![Line::from(Span::styled(
         hint,
@@ -1593,7 +1593,18 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
             ),
             Span::raw(" "),
             Span::styled(
-                format!("{}{}█", label, app.input_buffer),
+                format!(
+                    "{}{}█{}",
+                    label,
+                    app.input_buffer
+                        .chars()
+                        .take(app.input_cursor)
+                        .collect::<String>(),
+                    app.input_buffer
+                        .chars()
+                        .skip(app.input_cursor)
+                        .collect::<String>()
+                ),
                 Style::default().fg(Color::White),
             ),
         ];
@@ -1954,6 +1965,73 @@ mod tests {
         assert!(text.contains("\"extra\""), "missing added key:\n{text}");
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn renders_tree_browser_with_hint_and_entries() {
+        let base = std::env::temp_dir().join(format!("contexa-ui-treeb-{}", std::process::id()));
+        let proj = base.join("proj");
+        std::fs::create_dir_all(proj.join("src")).unwrap();
+        std::fs::write(proj.join("src/main.rs"), "fn main() {}\n").unwrap();
+        std::fs::write(proj.join("README.md"), "# demo\n").unwrap();
+
+        let mut app = App::new();
+        app.lang = Lang::En;
+        app.scan.projects = vec![ProjectEntry {
+            name: "demo".to_string(),
+            path: proj.clone(),
+            markers: Vec::new(),
+            rules: None,
+            context: None,
+        }];
+        app.menu_items = vec![MenuItem::Projects];
+        app.selected = 0;
+        app.project_index = 0;
+        app.toggle_tree_mode();
+        app.refresh_content();
+
+        let text = render_text_sized(&mut app, 120, 40);
+        assert!(text.contains("Tree:"), "missing tree hint:\n{text}");
+        assert!(text.contains("main.rs"), "missing file:\n{text}");
+        assert!(text.contains("README.md"), "missing file:\n{text}");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn renders_input_prompt_with_cursor_in_the_middle() {
+        let mut app = App::new();
+        app.lang = Lang::En;
+        app.menu_items = vec![MenuItem::Projects];
+        app.selected = 0;
+        app.begin_add_project();
+        for ch in r"C:\demo".chars() {
+            app.input_push_char(ch);
+        }
+        app.input_move_left();
+        app.input_move_left();
+        app.input_move_left();
+        let text = render_text(&mut app);
+        assert!(
+            text.contains(r"C:\d█emo"),
+            "cursor must render mid-buffer:\n{text}"
+        );
+        app.cancel_input();
+    }
+
+    #[test]
+    fn renders_content_focus_badge_after_focus_moves() {
+        let mut app = App::new();
+        app.lang = Lang::En;
+        app.focus = Focus::Menu;
+        let menu_text = render_text(&mut app);
+        assert!(menu_text.contains(" MENU "), "missing menu badge:\n{menu_text}");
+        app.nav_right();
+        let content_text = render_text(&mut app);
+        assert!(
+            content_text.contains(" CONTENT "),
+            "missing content badge:\n{content_text}"
+        );
     }
 
     /// Manual screenshot generation (not part of the normal test run):

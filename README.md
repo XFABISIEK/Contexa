@@ -132,21 +132,23 @@ Interface language, colour theme, reopening the welcome screen, **custom UI text
 
 | Key | Action |
 |---|---|
-| `↑`/`↓` or `j`/`k` | navigate (menu or pane, depending on focus) |
-| `Tab` / `h` / `l` | switch focus menu ↔ content |
+| `↑`/`↓` or `j`/`k` | navigate (menu sections, list items, or scroll — depending on focus; at the end of a list the arrows scroll the detail pane, clamped to the content) |
+| `←`/`→` or `h`/`l`, `Tab` | move focus menu ↔ content (in Settings/Tokens/Config panes `←`/`→` instead cycle the value / period / horizontal scroll; holding keys repeats) |
 | `1`–`6` | jump to section: Dashboard, Projects, Skills, Tokens, Settings, Recent |
-| `PgUp`/`PgDn`, `g`/`G` | scroll content |
+| `PgUp`/`PgDn`, `Home`/`End`, `g`/`G` | page / first-last navigation in menus and lists, scrolling in text panes |
+| `Enter` | enter the pane from the menu; activate the focused row (setting value, project tree, skill toggle) |
 | `Space` | toggle skill on/off |
-| `e` | edit selected file (config / project rules / skill / recent file) |
+| `e` | edit selected file (config / project rules / skill / recent file) in `$VISUAL`/`$EDITOR` — quoted paths and `.cmd` shims supported, platform editor fallback when the configured one is missing; a notice explains when there is nothing editable here |
+| in text prompts | `←`/`→`/`Home`/`End`/`Del` edit at the caret, `Ctrl+U` clears, `Ctrl+W` deletes a word, `Ctrl+C`/`Esc` cancels |
 | `d` / `b` | in the config pane: toggle snapshot diff / save snapshot as baseline |
 | `a` / `x` | add / remove project |
 | `i` | install a skill from the catalogue by category |
-| `t` | interactive file-tree browser in Projects (↑↓ move, Enter/Space expand/collapse, `e` edit file) |
+| `t` | interactive file-tree browser in Projects (↑↓ move, `←`/`→` collapse/expand or jump to parent/child, Enter/Space toggle, `e` edit file, `Esc`/`t` exit) |
 | `d`/`w`/`m`, `←`/`→` | token period day/week/month |
 | `u` | install the available update |
 | `?` | help overlay (AI-connection tutorial) |
 | `r` / `Ctrl+R` | refresh scanning |
-| `q`, `Esc`, `Ctrl+Q`, `Ctrl+C` | quit (terminal always restored) |
+| `q`, `Ctrl+Q`, `Ctrl+C` | quit (terminal always restored); `Esc` goes back/closes overlays (and quits from the menu) |
 
 ## CLI mode (for AI agents)
 
