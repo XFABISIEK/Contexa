@@ -9,7 +9,11 @@ jobs:
   test:
     runs-on: windows-latest
     steps:
+      # This repo uses SHA-256 object format; checkout must fetch by ref
+      # name, not by the full SHA-256 hash (the server cannot resolve it).
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
       - uses: dtolnay/rust-toolchain@stable
       - name: Run tests
         run: cargo test --release
