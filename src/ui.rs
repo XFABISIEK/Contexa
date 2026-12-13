@@ -613,10 +613,15 @@ fn draw_text_pane(
     frame.render_widget(paragraph, area);
 }
 
-fn split_list_and_detail(area: Rect) -> Vec<Rect> {
+/// List/detail split sized to the actual list content (at most 45% of the
+/// pane), so the detail starts right below a short list instead of after
+/// a fixed 40% gap.
+fn split_dynamic(area: Rect, content_lines: usize) -> Vec<Rect> {
+    let max_list = ((area.height as usize) * 45 / 100).max(3);
+    let list_h = (content_lines.min(max_list).max(3)).min(area.height as usize) as u16;
     Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(40), Constraint::Percentage(60)])
+        .constraints([Constraint::Length(list_h), Constraint::Min(0)])
         .split(area)
         .to_vec()
 }
@@ -1182,7 +1187,7 @@ fn draw_recent(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         return;
     }
 
-    let chunks = split_list_and_detail(inner);
+    let chunks = split_dynamic(inner, files.len() * 2);
     let items: Vec<ListItem> = files
         .iter()
         .map(|file| {
@@ -1263,6 +1268,94 @@ fn relative_time(ms: i64, lang: Lang) -> String {
     }
 }
 
+fn draw_tree_browser(frame: &mut Frame, app: &App, area: Rect) {
+    let pal = app.theme.palette();
+    if area.height == 0 || area.width == 0 {
+        return;
+    }
+    let separator = Block::default()
+        .borders(Borders::TOP)
+        .border_style(Style::default().fg(pal.border_unfocused));
+    let inner = separator.inner(area);
+    frame.render_widget(separator, area);
+
+    let hint = match app.lang {
+        Lang::Pl => "Drzewko: ↑↓ ruch · Enter/Spacja rozwiń/zwiń · e edytuj plik · Esc wyjście",
+        _ => "Tree: ↑↓ move · Enter/Space expand/collapse · e edit file · Esc exit",
+    };
+    let mut lines: Vec<Line> = vec![Line::from(Span::styled(
+        hint,
+        Style::default().fg(pal.dim),
+    ))];
+
+    let visible = app.visible_tree_entries();
+    let mut ancestor_last: Vec<bool> = Vec::new();
+    for (index, entry) in visible.iter().enumerate() {
+        ancestor_last.truncate(entry.depth.saturating_sub(1));
+        let is_last = match visible.get(index + 1) {
+            None => true,
+            Some(next) => next.depth < entry.depth,
+        };
+        let selected = index == app.tree_cursor;
+        let row_style = if selected {
+            Style::default().bg(pal.selection)
+        } else {
+            Style::default()
+        };
+        let mut prefix = String::new();
+        for level in 1..entry.depth {
+            let ancestor_was_last = ancestor_last.get(level - 1).copied().unwrap_or(false);
+            prefix.push_str(if ancestor_was_last { "    " } else { "│   " });
+        }
+        ancestor_last.push(is_last);
+        let connector = if is_last { "└── " } else { "├── " };
+        let marker = if entry.is_dir && entry.has_children {
+            if entry.expanded { "- " } else { "+ " }
+        } else {
+            "  "
+        };
+        let cursor = if selected { "> " } else { "  " };
+        let name_style = if entry.is_dir {
+            Style::default()
+                .fg(pal.accent_projects)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(Color::White)
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                cursor.to_string(),
+                Style::default()
+                    .fg(pal.accent_projects)
+                    .add_modifier(Modifier::BOLD)
+                    .patch(row_style),
+            ),
+            Span::styled(prefix, Style::default().fg(pal.dim).patch(row_style)),
+            Span::styled(
+                connector.to_string(),
+                Style::default().fg(pal.dim).patch(row_style),
+            ),
+            Span::styled(
+                marker.to_string(),
+                Style::default().fg(pal.accent_projects).patch(row_style),
+            ),
+            Span::styled(
+                format!("{}{}", entry.name, if entry.is_dir { "/" } else { "" }),
+                name_style.patch(row_style),
+            ),
+        ]));
+    }
+
+    let inner_h = inner.height as usize;
+    let scroll = (app.tree_cursor + 1).saturating_sub(inner_h / 2);
+    frame.render_widget(
+        Paragraph::new(Text::from(lines))
+            .style(Style::default().bg(pal.panel))
+            .scroll((scroll as u16, 0)),
+        inner,
+    );
+}
+
 fn draw_projects(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     let pal = app.theme.palette();
     let s = app.lang.strings();
@@ -1288,7 +1381,7 @@ fn draw_projects(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         return;
     }
 
-    let chunks = split_list_and_detail(inner);
+    let chunks = split_dynamic(inner, app.scan.projects.len() * 2);
     let items: Vec<ListItem> = app
         .scan
         .projects
@@ -1353,7 +1446,11 @@ fn draw_projects(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     state.select(Some(app.project_index));
     frame.render_stateful_widget(list, chunks[0], &mut state);
 
-    draw_detail(frame, app, chunks[1], Text::from(app.detail_lines.clone()));
+    if app.tree_mode {
+        draw_tree_browser(frame, app, chunks[1]);
+    } else {
+        draw_detail(frame, app, chunks[1], Text::from(app.detail_lines.clone()));
+    }
 }
 
 fn draw_skills(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
@@ -1380,7 +1477,7 @@ fn draw_skills(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         return;
     }
 
-    let chunks = split_list_and_detail(inner);
+    let chunks = split_dynamic(inner, app.scan.skills.len());
     let items: Vec<ListItem> = app
         .scan
         .skills
@@ -1391,33 +1488,18 @@ fn draw_skills(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
             } else {
                 (format!("○ {} ", s.skill_status_off), Style::default().fg(Color::Red))
             };
-            let description = match (&skill.category, &skill.description) {
-                (Some(category), Some(desc)) => format!("[{category}] {desc}"),
-                (Some(category), None) => format!("[{category}]"),
-                (None, Some(desc)) => desc.clone(),
-                (None, None) => String::new(),
-            };
-            ListItem::new(vec![
-                Line::from(vec![
-                    Span::styled(state.to_string(), state_style),
-                    Span::styled(
-                        skill.name.clone(),
-                        Style::default().add_modifier(Modifier::BOLD),
-                    ),
-                    Span::styled(
-                        if description.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" — {description}")
-                        },
-                        Style::default().fg(Color::DarkGray),
-                    ),
-                ]),
-                Line::from(Span::styled(
-                    format!("    {}", skill.path.display()),
-                    Style::default().fg(Color::DarkGray),
-                )),
-            ])
+            // One compact line per skill: status, name, creator only.
+            ListItem::new(Line::from(vec![
+                Span::styled(state, state_style),
+                Span::styled(
+                    skill.name.clone(),
+                    Style::default().add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    format!(" · {}", skill.author.as_deref().unwrap_or("—")),
+                    Style::default().fg(pal.dim),
+                ),
+            ]))
         })
         .collect();
 
@@ -2067,6 +2149,41 @@ mod tests {
         assert!(
             !text.contains("\"data\":"),
             "key should be scrolled off:\n{text}"
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn renders_skills_list_with_name_creator_and_status_only() {
+        let base =
+            std::env::temp_dir().join(format!("contexa-ui-skills-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let preview = base.join("SKILL.md");
+        std::fs::write(&preview, "# Demo\n\nbody text\n").unwrap();
+
+        let mut app = App::new();
+        app.lang = Lang::Pl;
+        app.scan.skills = vec![crate::scanner::SkillEntry {
+            name: "demo-skill".to_string(),
+            path: base.clone(),
+            preview_path: preview,
+            description: Some("long description that must not show in list".to_string()),
+            category: Some("ui".to_string()),
+            author: Some("Alice".to_string()),
+            enabled: true,
+        }];
+        app.menu_items = vec![MenuItem::Skills];
+        app.selected = 0;
+        app.refresh_content();
+
+        let text = render_text_sized(&mut app, 120, 30);
+        assert!(text.contains("demo-skill"), "missing name:\n{text}");
+        assert!(text.contains("Alice"), "missing creator:\n{text}");
+        assert!(text.contains("włączony"), "missing status:\n{text}");
+        assert!(
+            !text.contains("long description"),
+            "description must not be shown:\n{text}"
         );
 
         let _ = std::fs::remove_dir_all(&base);

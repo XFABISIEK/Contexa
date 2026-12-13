@@ -175,6 +175,20 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         return;
     }
 
+    if app.tree_mode && app.selected_item() == app::MenuItem::Projects {
+        match code {
+            KeyCode::Esc | KeyCode::Char('t') => app.toggle_tree_mode(),
+            KeyCode::Up | KeyCode::Char('k') => app.tree_move(-1),
+            KeyCode::Down | KeyCode::Char('j') => app.tree_move(1),
+            KeyCode::PageUp => app.tree_move(-10),
+            KeyCode::PageDown => app.tree_move(10),
+            KeyCode::Enter | KeyCode::Char(' ') => app.tree_toggle_expand(),
+            KeyCode::Char('e') => app.request_edit(),
+            _ => {}
+        }
+        return;
+    }
+
     if app.show_help {
         match code {
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('?') | KeyCode::Enter => {
@@ -225,6 +239,7 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Char('6') => app.jump_to_section(5),
         KeyCode::Char('b') => app.save_config_baseline(),
         KeyCode::Char('n') => app.begin_create_skill(),
+        KeyCode::Char('t') => app.toggle_tree_mode(),
         KeyCode::Char('u') => app.request_install(),
         KeyCode::Char('e') => app.request_edit(),
         KeyCode::Char('a') => app.begin_add_project(),

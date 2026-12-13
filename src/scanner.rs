@@ -168,6 +168,8 @@ pub struct SkillEntry {
     pub description: Option<String>,
     /// `category:` from the skill's frontmatter, when present.
     pub category: Option<String>,
+    /// `author:` from the skill's frontmatter, when present.
+    pub author: Option<String>,
     pub enabled: bool,
 }
 
@@ -477,18 +479,27 @@ pub struct TreeEntry {
     pub prefix: String,
     pub name: String,
     pub is_dir: bool,
+    pub path: PathBuf,
+    pub depth: usize,
 }
 
 /// Structured variant of `project_tree` (same bounds and ordering).
 pub fn project_tree_entries(root: &Path) -> Vec<TreeEntry> {
+    project_tree_entries_deep(root, TREE_MAX_DEPTH, TREE_MAX_ENTRIES)
+}
+
+/// Deeper/larger variant used by the interactive tree browser.
+pub fn project_tree_entries_deep(root: &Path, max_depth: u8, cap: usize) -> Vec<TreeEntry> {
     let mut entries: Vec<TreeEntry> = Vec::new();
     let mut truncated = false;
-    collect_tree_entries(root, "", 1, &mut entries, &mut truncated);
+    collect_tree_entries(root, "", 1, max_depth, cap, &mut entries, &mut truncated);
     if truncated {
         entries.push(TreeEntry {
             prefix: String::new(),
-            name: format!("… (truncated at {TREE_MAX_ENTRIES} entries)"),
+            name: format!("… (truncated at {cap} entries)"),
             is_dir: false,
+            path: root.to_path_buf(),
+            depth: 0,
         });
     }
     entries
@@ -498,6 +509,8 @@ fn collect_tree_entries(
     dir: &Path,
     prefix: &str,
     depth: u8,
+    max_depth: u8,
+    cap: usize,
     entries: &mut Vec<TreeEntry>,
     truncated: &mut bool,
 ) {
@@ -520,7 +533,7 @@ fn collect_tree_entries(
 
     let total = visible.len();
     for (index, (is_dir, name, path)) in visible.into_iter().enumerate() {
-        if entries.len() >= TREE_MAX_ENTRIES {
+        if entries.len() >= cap {
             *truncated = true;
             return;
         }
@@ -530,13 +543,17 @@ fn collect_tree_entries(
             prefix: format!("{prefix}{connector}"),
             name,
             is_dir,
+            path: path.clone(),
+            depth: depth as usize,
         });
-        if is_dir && depth < TREE_MAX_DEPTH {
+        if is_dir && depth < max_depth {
             let extension = if last { "    " } else { "│   " };
             collect_tree_entries(
                 &path,
                 &format!("{prefix}{extension}"),
                 depth + 1,
+                max_depth,
+                cap,
                 entries,
                 truncated,
             );
@@ -976,12 +993,14 @@ fn scan_skill_root(root: &Path, found: &mut Vec<SkillEntry>, seen: &mut HashSet<
             let name = dir_name(&path).to_string();
             let description = skill_description(&preview);
             let category = skill_frontmatter_value(&preview, "category");
+            let author = skill_frontmatter_value(&preview, "author");
             found.push(SkillEntry {
                 name,
                 path,
                 preview_path: preview,
                 description,
                 category,
+                author,
                 enabled: true,
             });
         } else if path.is_file() {
@@ -1003,12 +1022,14 @@ fn scan_skill_root(root: &Path, found: &mut Vec<SkillEntry>, seen: &mut HashSet<
                 .unwrap_or_else(|| path.display().to_string());
             let description = skill_description(&path);
             let category = skill_frontmatter_value(&path, "category");
+            let author = skill_frontmatter_value(&path, "author");
             found.push(SkillEntry {
                 name,
                 path: path.clone(),
                 preview_path: path,
                 description,
                 category,
+                author,
                 enabled: true,
             });
         }
@@ -2231,6 +2252,7 @@ pub struct SkillTemplate {
     pub category: &'static str,
     pub name: &'static str,
     pub description: &'static str,
+    pub author: &'static str,
     pub body: &'static str,
 }
 
@@ -2241,6 +2263,7 @@ pub const SKILL_CATALOG: &[SkillTemplate] = &[
         category: "contexa",
         name: "contexa-control",
         description: "Always load first: control Contexa via CLI/TUI — configs, projects, skills, tokens, settings, updates.",
+        author: "Contexa",
         body: r##"## When to use
 Whenever a task involves Contexa itself: checking or editing tool configs, managing projects or skills, reading token usage, changing language/theme/texts, or updating the app. Load this skill first; it is pinned at the top of Contexa's skill list.
 
@@ -2277,6 +2300,7 @@ Read before writing: run the matching --json command first, make the smallest ch
         category: "ui",
         name: "ui-review",
         description: "Review UI code for layout, consistency and accessibility.",
+        author: "",
         body: r##"## When to use
 While building or changing screens, components and styles.
 
@@ -2291,6 +2315,7 @@ While building or changing screens, components and styles.
         category: "ui",
         name: "a11y-audit",
         description: "Audit interfaces against WCAG basics: contrast, focus, labels, keyboard.",
+        author: "",
         body: r##"## When to use
 Before shipping any user-facing interface change.
 
@@ -2306,6 +2331,7 @@ Before shipping any user-facing interface change.
         category: "usage",
         name: "token-saver",
         description: "Minimise token usage while working: targeted reads, batched calls, no repetition.",
+        author: "",
         body: r##"## When to use
 Always, unless the task explicitly needs exhaustive exploration.
 
@@ -2321,6 +2347,7 @@ Always, unless the task explicitly needs exhaustive exploration.
         category: "usage",
         name: "prompt-precision",
         description: "Handle ambiguous requests by stating assumptions and choosing the smallest correct change.",
+        author: "",
         body: r##"## When to use
 When a request could be read two ways, or the codebase contradicts the request.
 
@@ -2335,6 +2362,7 @@ When a request could be read two ways, or the codebase contradicts the request.
         category: "code",
         name: "code-review",
         description: "Review a diff for correctness, security, performance and missing tests.",
+        author: "",
         body: r##"## When to use
 For pull requests and any change touching more than a couple of files.
 
@@ -2350,6 +2378,7 @@ For pull requests and any change touching more than a couple of files.
         category: "code",
         name: "tests-first",
         description: "Reproduce bugs with a failing test before fixing; add tests for new behaviour.",
+        author: "",
         body: r##"## When to use
 For every bugfix and every new piece of logic with observable behaviour.
 
@@ -2365,6 +2394,7 @@ For every bugfix and every new piece of logic with observable behaviour.
         category: "code",
         name: "refactor-safe",
         description: "Refactor in small verified steps without changing behaviour.",
+        author: "",
         body: r##"## When to use
 When improving structure of working code.
 
@@ -2380,6 +2410,7 @@ When improving structure of working code.
         category: "debug",
         name: "debug-session",
         description: "Systematic debugging: reproduce, isolate, hypothesise, fix the root cause.",
+        author: "",
         body: r##"## When to use
 For any bug whose cause is not obvious from reading the code.
 
@@ -2395,6 +2426,7 @@ For any bug whose cause is not obvious from reading the code.
         category: "debug",
         name: "perf-profiling",
         description: "Measure before optimising: find the real hotspot, then fix and re-measure.",
+        author: "",
         body: r##"## When to use
 For slowness, high CPU/memory, or timeouts.
 
@@ -2410,6 +2442,7 @@ For slowness, high CPU/memory, or timeouts.
         category: "docs",
         name: "readme-writer",
         description: "Write a README a newcomer can act on: install, run, configure, extend.",
+        author: "",
         body: r##"## When to use
 For new projects or when the README no longer matches reality.
 
@@ -2425,6 +2458,7 @@ For new projects or when the README no longer matches reality.
         category: "docs",
         name: "changelog",
         description: "Maintain a human-readable changelog grouped by change kind.",
+        author: "",
         body: r##"## When to use
 At release time, or continuously for user-facing repos.
 
@@ -2440,6 +2474,7 @@ At release time, or continuously for user-facing repos.
         category: "git",
         name: "conventional-commits",
         description: "Write Conventional Commits: type(scope): summary, body explains why.",
+        author: "",
         body: r##"## When to use
 For every commit in a repo that follows Conventional Commits.
 
@@ -2454,6 +2489,7 @@ For every commit in a repo that follows Conventional Commits.
         category: "git",
         name: "pr-summary",
         description: "Pull request descriptions: why, what changed, how it was tested, risks.",
+        author: "",
         body: r##"## When to use
 When opening any pull request with more than a trivial diff.
 
@@ -2537,11 +2573,17 @@ pub fn install_skill_template(template: &SkillTemplate, root: &Path) -> Result<P
     }
     fs::create_dir_all(&dir)
         .map_err(|err| format!("nie można utworzyć {}: {err}", dir.display()))?;
+    let author_line = if template.author.is_empty() {
+        String::new()
+    } else {
+        format!("author: {}\n", template.author)
+    };
     let content = format!(
-        "---\nname: {}\ndescription: {}\ncategory: {}\n---\n\n# {}\n\n{}",
+        "---\nname: {}\ndescription: {}\ncategory: {}\n{}---\n\n# {}\n\n{}",
         template.name,
         template.description,
         template.category,
+        author_line,
         skill_title(template.name),
         template.body
     );
@@ -3348,6 +3390,27 @@ mod tests {
         let totals = report.tool_totals.get("Aider").copied().unwrap_or_default();
         assert_eq!(totals.input, 1400);
         assert_eq!(totals.output, 1800);
+
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn contexa_control_skill_is_pinned_first_with_author() {
+        let home = temp_home("control-skill");
+        let dir = ensure_contexa_control_skill(&home).expect("control skill installed");
+        assert!(dir.join("SKILL.md").is_file());
+        // Second call is a no-op.
+        assert!(ensure_contexa_control_skill(&home).is_none());
+
+        let root = home.join(".claude/skills");
+        let template = find_skill_template("token-saver").unwrap();
+        install_skill_template(template, &root).unwrap();
+        let skills = scan_skills(&home);
+        assert_eq!(skills.first().map(|s| s.name.as_str()), Some("contexa-control"));
+        assert_eq!(
+            skills.first().and_then(|s| s.author.as_deref()),
+            Some("Contexa")
+        );
 
         let _ = fs::remove_dir_all(&home);
     }

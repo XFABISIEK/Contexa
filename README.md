@@ -87,7 +87,7 @@ Press **`e`** to open the file in your external editor (`$VISUAL`/`$EDITOR`, Not
 Detected automatically: the current directory plus `~/Projects`, `~/Desktop`, `~/Documents`, `~/dev`, `~/src` (a directory counts as a project when it contains `Cargo.toml`, `package.json`, `go.mod`, `rules.md`, `.git`, …). For each project Contexa shows:
 
 - a **quick summary** — stack, package name, languages (root + `src/` only), entry points and git branch (cheap, bounded reads, cached until `r`),
-- a **coloured file tree** (depth ≤ 3, build artefacts and `.git` skipped; directories highlighted),
+- a **coloured file tree** (depth ≤ 3, build artefacts and `.git` skipped; directories highlighted) — press **`t`** to browse it interactively (↑↓ move, `Enter`/`Space` expand/collapse, `e` edits the selected file),
 - previews of **rules** (`rules.md`/`AGENTS.md`/`CLAUDE.md`) and **context memory** (`memory.md`, `.contexa/memory.md`).
 
 **`a`** adds a directory manually, **`x`** removes the selected project; the on-disk registry (`%APPDATA%\contexa\projects.json`) keeps removed scanned projects hidden across rescans. **`e`** opens the project's rules/memory/entry file in your editor.
@@ -106,7 +106,7 @@ Scanned from `~/.claude/skills`, `~/.config/opencode/skills` and other standard 
 | `docs` | `readme-writer`, `changelog` |
 | `git` | `conventional-commits`, `pr-summary` |
 
-The bundled **`contexa-control`** skill is pinned at the top of the list and auto-installed on first start — it teaches any agent the CLI commands, settings locations and conventions for driving Contexa. Press **`n`** in the Skills pane to create your own skill from scratch: type a name, Contexa slugifies it (`My Helper` → `my-helper`), creates the directory with a `SKILL.md` skeleton (frontmatter + TODO sections) and opens it in your editor right away. The same via CLI: `contexa skill create "My Helper" [--category X] [--description "..."] [--edit]`.
+The bundled **`contexa-control`** skill is pinned at the top of the list and auto-installed on first start — it teaches any agent the CLI commands, settings locations and conventions for driving Contexa. Skill rows show only the enabled status, the name and the creator (`author:` from the skill's frontmatter, `—` when unknown); the detail pane shows the same plus the `SKILL.md` preview. Press **`n`** in the Skills pane to create your own skill from scratch: type a name, Contexa slugifies it (`My Helper` → `my-helper`), creates the directory with a `SKILL.md` skeleton (frontmatter + TODO sections) and opens it in your editor right away. The same via CLI: `contexa skill create "My Helper" [--category X] [--description "..."] [--edit]`.
 
 Installed skills land in the primary skills root (`~/.claude/skills` or `~/.config/opencode/skills`), carry a `category:` frontmatter shown in the list, and are picked up automatically by the tools.
 
@@ -141,6 +141,7 @@ Interface language, colour theme, reopening the welcome screen, **custom UI text
 | `d` / `b` | in the config pane: toggle snapshot diff / save snapshot as baseline |
 | `a` / `x` | add / remove project |
 | `i` | install a skill from the catalogue by category |
+| `t` | interactive file-tree browser in Projects (↑↓ move, Enter/Space expand/collapse, `e` edit file) |
 | `d`/`w`/`m`, `←`/`→` | token period day/week/month |
 | `u` | install the available update |
 | `?` | help overlay (AI-connection tutorial) |

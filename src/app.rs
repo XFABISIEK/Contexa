@@ -11,6 +11,7 @@ use crate::scanner::{
     apply_projects_state, apply_skill_state, civil_from_days, days_from_civil, default_skill_root,
     expand_home, find_skill_template, format_count, home_dir, install_skill_template,
     load_projects_state, load_skill_state, load_token_usage, project_tree_entries,
+    project_tree_entries_deep,
     quick_project_summary, read_config, read_preview, recent_files as scan_recent_files,
     load_snapshot, save_projects_state, save_skill_state, save_snapshot, scan_all,
     skill_category_names, snapshot_path_for, snapshots_dir,
@@ -22,7 +23,7 @@ use crate::scanner::{
 use crate::updater::ReleaseInfo;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,6 +128,17 @@ pub struct DashboardStats {
     pub skills: usize,
     pub skills_enabled: usize,
     pub tokens_total: TokenTotals,
+}
+
+/// One row of the interactive project file-tree browser.
+#[derive(Debug, Clone)]
+pub struct VisibleTreeEntry {
+    pub path: PathBuf,
+    pub name: String,
+    pub is_dir: bool,
+    pub depth: usize,
+    pub has_children: bool,
+    pub expanded: bool,
 }
 
 /// Active text-input prompt (project path / skill install).
@@ -526,8 +538,7 @@ pub struct Strings {
     pub skill_status_on: &'static str,
     pub skill_status_off: &'static str,
     pub skill_status_hint: &'static str,
-    pub skill_category: &'static str,
-    pub skill_description: &'static str,
+    pub skill_creator: &'static str,
     pub skills_empty: &'static str,
     pub sum_package: &'static str,
     pub sum_stack: &'static str,
@@ -657,8 +668,7 @@ const STRINGS_EN: Strings = Strings {
     skill_status_on: "enabled",
     skill_status_off: "disabled",
     skill_status_hint: "(Space toggles)",
-    skill_category: "Category",
-    skill_description: "Description",
+    skill_creator: "Creator",
     skills_empty: "No local skills found.\n\nSearched skill directories:\n  - ~/.claude/skills, ~/.config/opencode/skills\n  - ~/.codex/skills, ~/.gemini/skills, ~/.agents/skills\n  - ./.claude/skills, ./.opencode/skills, ./skills\n\nA skill is a directory with SKILL.md (or another .md / script) or a loose .md/.sh/.ps1/.py/.js/.ts file.\nTip: press i to install a bundled skill.",
     sum_package: "Package",
     sum_stack: "Stack",
@@ -788,8 +798,7 @@ const STRINGS_PL: Strings = Strings {
     skill_status_on: "włączony",
     skill_status_off: "wyłączony",
     skill_status_hint: "(Spacja przełącza)",
-    skill_category: "Kategoria",
-    skill_description: "Opis",
+    skill_creator: "Twórca",
     skills_empty: "Brak lokalnych skilli.\n\nPrzeszukano katalogi skilli:\n  - ~/.claude/skills, ~/.config/opencode/skills\n  - ~/.codex/skills, ~/.gemini/skills, ~/.agents/skills\n  - ./.claude/skills, ./.opencode/skills, ./skills\n\nSkill to katalog z plikiem SKILL.md (lub innym .md / skryptem) albo luźny plik .md/.sh/.ps1/.py/.js/.ts.\nWskazówka: naciśnij i, aby zainstalować gotowy skill.",
     sum_package: "Pakiet",
     sum_stack: "Stos",
@@ -919,8 +928,7 @@ const STRINGS_ES: Strings = Strings {
     skill_status_on: "activada",
     skill_status_off: "desactivada",
     skill_status_hint: "(Espacio alterna)",
-    skill_category: "Categoría",
-    skill_description: "Descripción",
+    skill_creator: "Creador",
     skills_empty: "No se encontraron habilidades locales.\n\nSe buscaron directorios de habilidades:\n  - ~/.claude/skills, ~/.config/opencode/skills\n  - ~/.codex/skills, ~/.gemini/skills, ~/.agents/skills\n  - ./.claude/skills, ./.opencode/skills, ./skills\n\nUna habilidad es una carpeta con SKILL.md (u otro .md / script) o un archivo suelto .md/.sh/.ps1/.py/.js/.ts.\nConsejo: pulsa i para instalar una habilidad del catálogo.",
     sum_package: "Paquete",
     sum_stack: "Stack",
@@ -1050,8 +1058,7 @@ const STRINGS_DE: Strings = Strings {
     skill_status_on: "aktiviert",
     skill_status_off: "deaktiviert",
     skill_status_hint: "(Leertaste umschalten)",
-    skill_category: "Kategorie",
-    skill_description: "Beschreibung",
+    skill_creator: "Autor",
     skills_empty: "Keine lokalen Skills gefunden.\n\nDurchsuchte Skill-Verzeichnisse:\n  - ~/.claude/skills, ~/.config/opencode/skills\n  - ~/.codex/skills, ~/.gemini/skills, ~/.agents/skills\n  - ./.claude/skills, ./.opencode/skills, ./skills\n\nEin Skill ist ein Ordner mit SKILL.md (oder anderem .md / Skript) oder eine lose .md/.sh/.ps1/.py/.js/.ts-Datei.\nTipp: Drücke i, um einen gebündelten Skill zu installieren.",
     sum_package: "Paket",
     sum_stack: "Stack",
@@ -1182,8 +1189,7 @@ const STRINGS_FR: Strings = Strings {
     skill_status_on: "activée",
     skill_status_off: "désactivée",
     skill_status_hint: "(Espace pour basculer)",
-    skill_category: "Catégorie",
-    skill_description: "Description",
+    skill_creator: "Créateur",
     skills_empty: "Aucune compétence locale trouvée.\n\nRépertoires de compétences recherchés :\n  - ~/.claude/skills, ~/.config/opencode/skills\n  - ~/.codex/skills, ~/.gemini/skills, ~/.agents/skills\n  - ./.claude/skills, ./.opencode/skills, ./skills\n\nUne compétence est un dossier avec SKILL.md (ou un autre .md / script) ou un fichier libre .md/.sh/.ps1/.py/.js/.ts.\nAstuce : appuyez sur i pour installer une compétence du catalogue.",
     sum_package: "Paquet",
     sum_stack: "Stack",
@@ -1289,6 +1295,12 @@ pub struct App {
     pub recent_index: usize,
     /// Styled detail lines for the Projects pane (coloured file tree).
     pub detail_lines: Vec<Line<'static>>,
+    /// Interactive file-tree browser state (Projects pane, `t` key).
+    pub tree_mode: bool,
+    pub tree_cursor: usize,
+    tree_collapsed: HashSet<PathBuf>,
+    tree_all: HashMap<PathBuf, Vec<TreeEntry>>,
+    tree_root: Option<PathBuf>,
     /// User text overrides from `<config>/contexa/texts/<lang>.json`.
     overrides: BTreeMap<String, String>,
     /// Help overlay open (`?` key), with its own scroll offset.
@@ -1378,6 +1390,11 @@ impl App {
             recent_files: None,
             recent_index: 0,
             detail_lines: Vec::new(),
+            tree_mode: false,
+            tree_cursor: 0,
+            tree_collapsed: HashSet::new(),
+            tree_all: HashMap::new(),
+            tree_root: None,
             overrides: load_text_overrides(lang),
             home: home_dir(),
             cwd: std::env::current_dir().unwrap_or_default(),
@@ -1494,6 +1511,11 @@ impl App {
         self.project_trees.clear();
         self.token_usage = None;
         self.recent_files = None;
+        self.tree_all.clear();
+        self.tree_collapsed.clear();
+        self.tree_root = None;
+        self.tree_mode = false;
+        self.tree_cursor = 0;
         self.overrides = load_text_overrides(self.lang);
         self.scroll = 0;
         self.detail_scroll = 0;
@@ -2045,20 +2067,30 @@ impl App {
                 .configs
                 .get(index)
                 .map(|config| config.path.clone()),
-            MenuItem::Projects => self
-                .scan
-                .projects
-                .get(self.project_index)
-                .and_then(|project| {
-                    project.rules.clone().or_else(|| project.context.clone()).or_else(|| {
-                        project
-                            .markers
-                            .iter()
-                            .map(|marker| project.path.join(marker))
-                            .find(|candidate| candidate.is_file())
-                    })
-                })
-                .filter(|path| path.is_file()),
+            MenuItem::Projects => {
+                if self.tree_mode {
+                    self.tree_selected_path()
+                        .filter(|path| path.is_file())
+                } else {
+                    self.scan
+                        .projects
+                        .get(self.project_index)
+                        .and_then(|project| {
+                            project
+                                .rules
+                                .clone()
+                                .or_else(|| project.context.clone())
+                                .or_else(|| {
+                                    project
+                                        .markers
+                                        .iter()
+                                        .map(|marker| project.path.join(marker))
+                                        .find(|candidate| candidate.is_file())
+                                })
+                        })
+                        .filter(|path| path.is_file())
+                }
+            }
             MenuItem::Skills => self
                 .scan
                 .skills
@@ -2679,6 +2711,81 @@ impl App {
         }
     }
 
+    // --- Interactive file-tree browser (Projects pane) -----------------------
+
+    pub fn toggle_tree_mode(&mut self) {
+        if self.selected_item() == MenuItem::Projects {
+            self.tree_mode = !self.tree_mode;
+        }
+    }
+
+    pub fn tree_move(&mut self, delta: i32) {
+        let len = self.visible_tree_entries().len();
+        if len == 0 {
+            self.tree_cursor = 0;
+            return;
+        }
+        self.tree_cursor = step_index(self.tree_cursor, delta, len);
+    }
+
+    pub fn tree_toggle_expand(&mut self) {
+        let Some(entry) = self.visible_tree_entries().get(self.tree_cursor).cloned() else {
+            return;
+        };
+        if entry.is_dir && entry.has_children {
+            if self.tree_collapsed.contains(&entry.path) {
+                self.tree_collapsed.remove(&entry.path);
+            } else {
+                self.tree_collapsed.insert(entry.path.clone());
+            }
+        }
+    }
+
+    pub fn tree_selected_path(&self) -> Option<PathBuf> {
+        self.visible_tree_entries()
+            .get(self.tree_cursor)
+            .map(|entry| entry.path.clone())
+    }
+
+    /// Flat entries visible in the tree browser (collapsed subtrees
+    /// omitted), derived from the cached deep entry list.
+    pub fn visible_tree_entries(&self) -> Vec<VisibleTreeEntry> {
+        let Some(project) = self.scan.projects.get(self.project_index) else {
+            return Vec::new();
+        };
+        let Some(all) = self.tree_all.get(&project.path) else {
+            return Vec::new();
+        };
+        let mut visible = Vec::new();
+        let mut skip_below: Option<usize> = None;
+        for entry in all {
+            if let Some(depth) = skip_below {
+                if entry.depth > depth {
+                    continue;
+                }
+                skip_below = None;
+            }
+            let has_children = entry.is_dir
+                && all.iter().any(|other| {
+                    other.depth == entry.depth + 1
+                        && other.path.parent() == Some(entry.path.as_path())
+                });
+            let collapsed = self.tree_collapsed.contains(&entry.path);
+            if entry.is_dir && has_children && collapsed {
+                skip_below = Some(entry.depth);
+            }
+            visible.push(VisibleTreeEntry {
+                path: entry.path.clone(),
+                name: entry.name.clone(),
+                is_dir: entry.is_dir,
+                depth: entry.depth,
+                has_children,
+                expanded: has_children && !collapsed,
+            });
+        }
+        visible
+    }
+
     pub(crate) fn refresh_content(&mut self) {
         let s = self.lang.strings();
         self.clamp_indices();
@@ -2741,6 +2848,20 @@ impl App {
         };
         self.detail = match self.selected_item() {
             MenuItem::Projects => {
+                if self.tree_mode {
+                    if let Some(project) = self.scan.projects.get(self.project_index).cloned() {
+                        if self.tree_root.as_ref() != Some(&project.path) {
+                            self.tree_root = Some(project.path.clone());
+                            self.tree_collapsed.clear();
+                            self.tree_cursor = 0;
+                        }
+                        self.tree_all
+                            .entry(project.path.clone())
+                            .or_insert_with(|| {
+                                project_tree_entries_deep(&project.path, 6, 800)
+                            });
+                    }
+                }
                 let plain = self.project_detail_text();
                 self.detail_lines = self.project_detail_lines(&plain);
                 plain
@@ -3064,7 +3185,6 @@ impl App {
 
         let mut out = String::new();
         out.push_str(&format!("{}\n", skill.name));
-        out.push_str(&format!("{}: {}\n", s.proj_path, skill.path.display()));
         out.push_str(&format!(
             "Status: {} {}\n",
             if skill.enabled {
@@ -3074,15 +3194,11 @@ impl App {
             },
             s.skill_status_hint
         ));
-        if let Some(category) = &skill.category {
-            out.push_str(&format!("{}: {category}\n", s.skill_category));
-        }
-        match &skill.description {
-            Some(description) => {
-                out.push_str(&format!("{}: {description}\n", s.skill_description))
-            }
-            None => out.push_str(&format!("{}: —\n", s.skill_description)),
-        }
+        out.push_str(&format!(
+            "{}: {}\n",
+            s.skill_creator,
+            skill.author.as_deref().unwrap_or("—")
+        ));
         out.push_str(&format!(
             "\n--- {} ---\n",
             skill.preview_path.display()
@@ -3836,6 +3952,53 @@ mod tests {
     }
 
     #[test]
+    fn tree_browser_expands_and_collapses_dirs() {
+        let base =
+            std::env::temp_dir().join(format!("contexa-tree-{}", std::process::id()));
+        let proj = base.join("proj");
+        std::fs::create_dir_all(proj.join("a/c")).unwrap();
+        std::fs::write(proj.join("a/b.txt"), "b").unwrap();
+        std::fs::write(proj.join("a/c/d.txt"), "d").unwrap();
+        std::fs::write(proj.join("root.txt"), "r").unwrap();
+
+        let mut app = App::new();
+        app.scan.projects = vec![crate::scanner::ProjectEntry {
+            name: "demo".to_string(),
+            path: proj.clone(),
+            markers: Vec::new(),
+            rules: None,
+            context: None,
+        }];
+        app.menu_items = vec![MenuItem::Projects];
+        app.selected = 0;
+        app.project_index = 0;
+        app.toggle_tree_mode();
+        app.refresh_content();
+
+        let names: Vec<String> = app
+            .visible_tree_entries()
+            .iter()
+            .map(|entry| entry.name.clone())
+            .collect();
+        assert!(names.contains(&"b.txt".to_string()), "visible: {names:?}");
+        assert!(names.contains(&"d.txt".to_string()), "visible: {names:?}");
+
+        // Cursor starts on the first entry (directory `a`): collapse it.
+        assert_eq!(app.visible_tree_entries()[0].name, "a");
+        app.tree_toggle_expand();
+        let names: Vec<String> = app
+            .visible_tree_entries()
+            .iter()
+            .map(|entry| entry.name.clone())
+            .collect();
+        assert!(!names.contains(&"b.txt".to_string()), "visible: {names:?}");
+        assert!(!names.contains(&"d.txt".to_string()), "visible: {names:?}");
+        assert!(names.contains(&"root.txt".to_string()), "visible: {names:?}");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn toggling_skill_flips_enabled_state() {
         let mut app = App::new();
         let path = PathBuf::from(r"C:\fake\skills\demo");
@@ -3845,6 +4008,7 @@ mod tests {
             preview_path: path.clone(),
             description: None,
             category: None,
+            author: None,
             enabled: true,
         }];
         app.menu_items = vec![MenuItem::Skills];
