@@ -1529,6 +1529,7 @@ mod cli_tests {
     #[test]
     fn handle_key_arrows_and_focus_in_menu_and_settings() {
         let mut app = App::new();
+        app.show_welcome = false; // hermetic: clean machines start on welcome
         app.lang = app::Lang::En;
         app.menu_items = vec![
             app::MenuItem::Dashboard,
@@ -1572,6 +1573,7 @@ mod cli_tests {
         std::fs::write(proj.join("top.txt"), "y").unwrap();
 
         let mut app = App::new();
+        app.show_welcome = false; // hermetic: clean machines start on welcome
         app.scan.projects = vec![scanner::ProjectEntry {
             name: "demo".to_string(),
             path: proj.clone(),
@@ -1619,6 +1621,7 @@ mod cli_tests {
     #[test]
     fn handle_key_text_input_captures_keys_and_cursor() {
         let mut app = App::new();
+        app.show_welcome = false; // hermetic: clean machines start on welcome
         app.menu_items = vec![app::MenuItem::Projects];
         app.selected = 0;
         handle_key(&mut app, KeyCode::Char('a'), KeyModifiers::NONE);
@@ -1650,6 +1653,7 @@ mod cli_tests {
     #[test]
     fn handle_key_help_overlay_scrolls_and_closes() {
         let mut app = App::new();
+        app.show_welcome = false; // hermetic: clean machines start on welcome
         handle_key(&mut app, KeyCode::Char('?'), KeyModifiers::NONE);
         assert!(app.show_help);
         handle_key(&mut app, KeyCode::Down, KeyModifiers::NONE);

@@ -4591,6 +4591,7 @@ mod tests {
     #[test]
     fn settings_right_in_menu_only_focuses() {
         let mut app = App::new();
+        app.show_welcome = false; // hermetic: clean machines start on welcome
         app.menu_items = vec![MenuItem::Settings];
         app.selected = 0;
         app.focus = Focus::Menu;
