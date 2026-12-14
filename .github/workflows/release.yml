@@ -9,7 +9,31 @@ permissions:
 
 jobs:
   release:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: contexa-windows-x64.exe
+            src_suffix: .exe
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            asset: contexa-linux-x64
+            src_suffix: ""
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            asset: contexa-linux-arm64
+            src_suffix: ""
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            asset: contexa-macos-arm64
+            src_suffix: ""
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            asset: contexa-macos-x64
+            src_suffix: ""
+    runs-on: ${{ matrix.os }}
     steps:
       # This repo uses SHA-256 object format, which actions/checkout
       # cannot initialise (client sha1 vs server sha256). A plain clone
@@ -19,18 +43,21 @@ jobs:
         run: |
           git clone --depth 1 --branch "${{ github.ref_name }}" "${{ github.server_url }}/${{ github.repository }}.git" .
       - uses: dtolnay/rust-toolchain@stable
-      - name: Run tests
+        with:
+          targets: ${{ matrix.target }}
+      - name: Run tests (host target)
         run: cargo test --release
       - name: Build release binary
-        run: cargo build --release
-      - name: Publish GitHub Release
+        run: cargo build --release --target ${{ matrix.target }}
+      - name: Publish GitHub Release asset
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp target/release/contexa.exe contexa-windows-x64.exe
+          cp "target/${{ matrix.target }}/release/contexa${{ matrix.src_suffix }}" "${{ matrix.asset }}"
           if gh release view "${{ github.ref_name }}" >/dev/null 2>&1; then
-            gh release upload "${{ github.ref_name }}" contexa-windows-x64.exe --clobber
+            gh release upload "${{ github.ref_name }}" "${{ matrix.asset }}" --clobber
           else
-            gh release create "${{ github.ref_name }}" contexa-windows-x64.exe --title "Contexa ${{ github.ref_name }}" --generate-notes
+            gh release create "${{ github.ref_name }}" "${{ matrix.asset }}" --title "Contexa ${{ github.ref_name }}" --generate-notes || \
+              gh release upload "${{ github.ref_name }}" "${{ matrix.asset }}" --clobber
           fi

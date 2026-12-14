@@ -115,7 +115,6 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                     let brand = config.brand();
                     let tile_bg = Color::Rgb(brand.bg.0, brand.bg.1, brand.bg.2);
                     let tile_fg = Color::Rgb(brand.fg.0, brand.fg.1, brand.fg.2);
-                    let tile_left = Span::styled("▌", Style::default().fg(tile_bg));
                     let tile_mid = Span::styled(
                         format!(" {} ", brand.monogram),
                         Style::default()
@@ -123,7 +122,6 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                             .fg(tile_fg)
                             .add_modifier(Modifier::BOLD),
                     );
-                    let tile_right = Span::styled("▐", Style::default().fg(tile_bg));
                     let file_name = config
                         .path
                         .file_name()
@@ -132,13 +130,12 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                     let scope = if config.local { "  (local)" } else { "" };
                     ListItem::new(vec![
                         Line::from(vec![
-                            tile_left,
+                            Span::raw(" "),
                             tile_mid,
-                            tile_right,
-                            Span::raw(format!(" {}", config.tool)),
+                            Span::raw(format!("  {}", config.tool)),
                         ]),
                         Line::from(Span::styled(
-                            format!("         {file_name}{scope}"),
+                            format!("      {file_name}{scope}"),
                             Style::default().fg(Color::DarkGray),
                         )),
                     ])
@@ -290,9 +287,7 @@ fn stat_card(
         Line::raw(""),
         Line::from(Span::styled(
             value.to_string(),
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(accent).add_modifier(Modifier::BOLD),
         ))
         .alignment(Alignment::Center),
         Line::from(Span::styled(
@@ -626,6 +621,39 @@ fn split_dynamic(area: Rect, content_lines: usize) -> Vec<Rect> {
         .to_vec()
 }
 
+/// The "Sources: …" line, with singular forms for exactly one entry/file
+/// (the per-language templates are plural-only, e.g. EN "1 files").
+fn sources_line(app: &App, sources_text: &str, entries: usize, files_scanned: usize) -> String {
+    let s = app.lang.strings();
+    let mut line = tpl(
+        s.tokens_sources_tpl,
+        &[
+            sources_text.to_string(),
+            crate::scanner::format_count(entries as u64),
+            files_scanned.to_string(),
+        ],
+    );
+    if entries == 1 {
+        line = match app.lang {
+            Lang::En => line.replace(" entries", " entry"),
+            Lang::Pl => line.replace(" zapisów", " zapis"),
+            Lang::Es => line.replace(" registros", " registro"),
+            Lang::De => line.replace(" Einträge", " Eintrag"),
+            Lang::Fr => line.replace(" entrées", " entrée"),
+        };
+    }
+    if files_scanned == 1 {
+        line = match app.lang {
+            Lang::En => line.replace(" files", " file"),
+            Lang::Pl => line.replace(" plików", " pliku"),
+            Lang::Es => line.replace(" archivos", " archivo"),
+            Lang::De => line.replace(" Dateien", " Datei"),
+            Lang::Fr => line.replace(" fichiers", " fichier"),
+        };
+    }
+    line
+}
+
 fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     use crate::scanner::{
         civil_from_days, format_count, format_count_short, TokenTotals,
@@ -722,14 +750,7 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
             format!(
                 "{}: {}",
                 s.tokens_sources_word,
-                tpl(
-                    s.tokens_sources_tpl,
-                    &[
-                        sources_text,
-                        format_count(report.entries as u64),
-                        report.files_scanned.to_string(),
-                    ],
-                )
+                sources_line(app, &sources_text, report.entries, report.files_scanned)
             ),
             dim,
         )),
@@ -871,6 +892,20 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         )));
     } else {
         let model_max = model_rows.iter().map(|row| row.totals.total()).max().unwrap_or(0);
+        // The same model can appear once per tool (e.g. a Gemini model via
+        // Antigravity IDE and CLI); disambiguate those rows with a short
+        // tool suffix so identical labels don't look like a rendering bug.
+        let duplicate_labels: std::collections::HashSet<&str> = model_rows
+            .iter()
+            .filter(|row| {
+                model_rows
+                    .iter()
+                    .filter(|other| other.company == row.company && other.model == row.model)
+                    .count()
+                    > 1
+            })
+            .map(|row| row.model.as_str())
+            .collect();
         for row in model_rows.iter().take(12) {
             let total = row.totals.total();
             let disp_total = disp(total);
@@ -883,9 +918,19 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
                 bar_len = 1;
             }
             let bar_len = bar_len.min(16);
+            let label = if duplicate_labels.contains(row.model.as_str()) {
+                let suffix = match row.tool.as_str() {
+                    "Antigravity IDE" => "IDE",
+                    "Antigravity CLI" => "CLI",
+                    other => other.split_whitespace().next().unwrap_or(other),
+                };
+                format!("{} — {} · {}", row.company, row.model, suffix)
+            } else {
+                format!("{} — {}", row.company, row.model)
+            };
             lines.push(Line::from(vec![
                 Span::styled(
-                    format!("{:<40}", format!("{} — {}", row.company, row.model)),
+                    format!("{:<40}", label),
                     Style::default().fg(Color::White),
                 ),
                 Span::styled(format!("{:>8}", format_count_short(disp(row.totals.input))), dim),
@@ -934,7 +979,8 @@ fn draw_settings(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         .title_style(Style::default().add_modifier(Modifier::BOLD));
 
     let row = |index: usize, label: &str, value: String| {
-        let selected = focused && app.settings_index == index;
+        let is_current = app.settings_index == index;
+        let selected = focused && is_current;
         let marker_style = if selected {
             Style::default().fg(pal.accent_settings)
         } else {
@@ -948,7 +994,9 @@ fn draw_settings(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
             Style::default().fg(Color::White)
         };
         Line::from(vec![
-            Span::styled(if selected { "› " } else { "  " }, marker_style),
+            // Keep the current-row marker visible even when the pane is
+            // unfocused, so Up/Down position stays readable.
+            Span::styled(if is_current { "› " } else { "  " }, marker_style),
             Span::styled(label.to_string(), label_style),
             Span::styled(format!("  < {value} >"), Style::default().fg(pal.dim)),
         ])
@@ -1077,7 +1125,12 @@ fn draw_welcome(frame: &mut Frame, app: &App, area: Rect) {
             .title_style(Style::default().add_modifier(Modifier::BOLD))
     };
 
-    let mut lang_lines: Vec<Line> = Vec::new();
+    // Vertically centre the option lists inside their panels instead of
+    // leaving a large empty area below them on tall terminals.
+    let inner_h = (cols[0].height.saturating_sub(2)) as usize;
+    let lang_pad = inner_h.saturating_sub(Lang::ALL.len()) / 2;
+    let theme_pad = inner_h.saturating_sub(Theme::ALL.len()) / 2;
+    let mut lang_lines: Vec<Line> = vec![Line::raw(""); lang_pad];
     for (index, lang) in Lang::ALL.iter().enumerate() {
         let selected = index == app.welcome_lang_index;
         let marker = if selected { "● " } else { "○ " };
@@ -1104,7 +1157,7 @@ fn draw_welcome(frame: &mut Frame, app: &App, area: Rect) {
         cols[0],
     );
 
-    let mut theme_lines: Vec<Line> = Vec::new();
+    let mut theme_lines: Vec<Line> = vec![Line::raw(""); theme_pad];
     for (index, theme) in Theme::ALL.iter().enumerate() {
         let selected = index == app.welcome_theme_index;
         let marker = if selected { "● " } else { "○ " };
@@ -1231,12 +1284,18 @@ fn draw_recent(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
 
     let list = List::new(items)
         .style(Style::default().bg(pal.panel))
-        .highlight_style(
+        .highlight_style(if focused {
             Style::default()
                 .bg(pal.selection)
                 .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        )
+                .add_modifier(Modifier::BOLD)
+        } else {
+            // Unfocused panes keep a dimmer selection, like the sidebar.
+            Style::default()
+                .bg(pal.border_unfocused)
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD)
+        })
         .highlight_symbol("> ");
     let mut state = ListState::default();
     state.select(Some(app.recent_index));
@@ -1280,13 +1339,32 @@ fn draw_tree_browser(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(separator, area);
 
     let hint = match app.lang {
-        Lang::Pl => "Drzewko: ↑↓ ruch · ←→ zwiń/rozwijaj · Enter/Space przełącz · e edytuj plik · Esc wyjście",
-        _ => "Tree: ↑↓ move · ←→ collapse/expand · Enter/Space toggle · e edit file · Esc exit",
+        Lang::Pl => "Drzewko: ↑↓ ruch · ←→ zwiń/rozwijaj · Enter/Space przełącz · e edytuj · o otwórz · Esc wyjście",
+        _ => "Tree: ↑↓ move · ←→ collapse/expand · Enter/Space toggle · e edit · o open · Esc exit",
     };
     let mut lines: Vec<Line> = vec![Line::from(Span::styled(
         hint,
         Style::default().fg(pal.dim),
     ))];
+
+    // Root node: a filled dot anchors the whole tree visually.
+    if let Some(project) = app.scan.projects.get(app.project_index) {
+        lines.push(Line::from(vec![
+            Span::raw("  "),
+            Span::styled(
+                "● ",
+                Style::default()
+                    .fg(pal.accent_projects)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("{}/", project.name),
+                Style::default()
+                    .fg(pal.accent_projects)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]));
+    }
 
     let visible = app.visible_tree_entries();
     let mut ancestor_last: Vec<bool> = Vec::new();
@@ -1308,7 +1386,8 @@ fn draw_tree_browser(frame: &mut Frame, app: &App, area: Rect) {
             prefix.push_str(if ancestor_was_last { "    " } else { "│   " });
         }
         ancestor_last.push(is_last);
-        let connector = if is_last { "└── " } else { "├── " };
+        // Branch line ending in a dot at the child node: ├─● name
+        let connector = if is_last { "└─" } else { "├─" };
         let marker = if entry.is_dir && entry.has_children {
             if entry.expanded { "- " } else { "+ " }
         } else {
@@ -1336,6 +1415,14 @@ fn draw_tree_browser(frame: &mut Frame, app: &App, area: Rect) {
                 Style::default().fg(pal.dim).patch(row_style),
             ),
             Span::styled(
+                "●",
+                Style::default()
+                    .fg(pal.accent_projects)
+                    .add_modifier(Modifier::BOLD)
+                    .patch(row_style),
+            ),
+            Span::raw(" "),
+            Span::styled(
                 marker.to_string(),
                 Style::default().fg(pal.accent_projects).patch(row_style),
             ),
@@ -1347,7 +1434,8 @@ fn draw_tree_browser(frame: &mut Frame, app: &App, area: Rect) {
     }
 
     let inner_h = inner.height as usize;
-    let scroll = (app.tree_cursor + 1).saturating_sub(inner_h / 2);
+    // +2: hint line and root line precede the first entry.
+    let scroll = (app.tree_cursor + 2).saturating_sub(inner_h / 2);
     frame.render_widget(
         Paragraph::new(Text::from(lines))
             .style(Style::default().bg(pal.panel))
@@ -1435,12 +1523,18 @@ fn draw_projects(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
 
     let list = List::new(items)
         .style(Style::default().bg(pal.panel))
-        .highlight_style(
+        .highlight_style(if focused {
             Style::default()
                 .bg(pal.selection)
                 .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        )
+                .add_modifier(Modifier::BOLD)
+        } else {
+            // Unfocused panes keep a dimmer selection, like the sidebar.
+            Style::default()
+                .bg(pal.border_unfocused)
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD)
+        })
         .highlight_symbol("> ");
     let mut state = ListState::default();
     state.select(Some(app.project_index));
@@ -1505,12 +1599,18 @@ fn draw_skills(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
 
     let list = List::new(items)
         .style(Style::default().bg(pal.panel))
-        .highlight_style(
+        .highlight_style(if focused {
             Style::default()
                 .bg(pal.selection)
                 .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        )
+                .add_modifier(Modifier::BOLD)
+        } else {
+            // Unfocused panes keep a dimmer selection, like the sidebar.
+            Style::default()
+                .bg(pal.border_unfocused)
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD)
+        })
         .highlight_symbol("> ");
     let mut state = ListState::default();
     state.select(Some(app.skill_index));
@@ -1557,10 +1657,24 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
         .split(vertical[1])[1]
 }
 
-fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_help(frame: &mut Frame, app: &mut App, area: Rect) {
     let pal = app.theme.palette();
     let s = app.lang.strings();
     let popup = centered_rect(72, 82, area);
+    // Clamp the scroll to what actually fits after word wrapping at this
+    // popup size (raw line count underestimates wrapped lines, so End
+    // used to stop short of the bottom).
+    let inner_w = (popup.width.saturating_sub(2)).max(1) as usize;
+    let inner_h = (popup.height.saturating_sub(2)).max(1) as usize;
+    let wrapped: usize = s
+        .help_text
+        .lines()
+        .map(|line| line.chars().count().div_ceil(inner_w).max(1))
+        .sum();
+    let max_scroll = u16::try_from(wrapped.saturating_sub(inner_h)).unwrap_or(u16::MAX);
+    if app.help_scroll > max_scroll {
+        app.help_scroll = max_scroll;
+    }
     frame.render_widget(Clear, popup);
     let block = Block::default()
         .title(s.help_title)
@@ -1904,6 +2018,60 @@ mod tests {
     }
 
     #[test]
+    fn renders_settings_marker_when_unfocused() {
+        let mut app = App::new();
+        app.lang = Lang::En;
+        app.menu_items = vec![MenuItem::Settings];
+        app.selected = 0;
+        app.focus = Focus::Menu;
+        app.settings_index = 1;
+        let text = render_text(&mut app);
+        assert!(
+            text.contains('›'),
+            "current settings row must stay marked without focus:\n{text}"
+        );
+    }
+
+    #[test]
+    fn renders_sidebar_tiles_without_bar_glyphs() {
+        let mut app = App::new();
+        app.lang = Lang::En;
+        app.scan.configs = vec![ConfigEntry {
+            tool: "OpenCode".to_string(),
+            path: PathBuf::from(r"C:\fake\opencode.json"),
+            local: false,
+        }];
+        app.menu_items = vec![MenuItem::Dashboard, MenuItem::Config(0)];
+        app.selected = 0;
+        let text = render_text(&mut app);
+        assert!(text.contains("OpenCode"), "missing tool:\n{text}");
+        assert!(text.contains("Op"), "missing monogram:\n{text}");
+        assert!(
+            !text.contains('▌') && !text.contains('▐'),
+            "tile bar glyphs must be gone:\n{text}"
+        );
+        assert!(
+            text.contains("opencode.json"),
+            "missing file name:\n{text}"
+        );
+    }
+
+    #[test]
+    fn sources_line_uses_singular_for_one() {
+        let mut app = App::new();
+        app.lang = Lang::En;
+        let line = sources_line(&app, "OpenCode 1.2K", 1, 1);
+        assert!(line.contains("1 entry"), "singular entry: {line}");
+        assert!(line.contains("1 file"), "singular file: {line}");
+        assert!(!line.contains("files"), "plural leaked: {line}");
+        let line = sources_line(&app, "OpenCode 1.2K", 2, 3);
+        assert!(line.contains("2 entries"), "plural entries: {line}");
+        app.lang = Lang::Pl;
+        let line = sources_line(&app, "OpenCode 1.2K", 1, 1);
+        assert!(!line.contains("plików"), "PL plural leaked: {line}");
+    }
+
+    #[test]
     fn renders_recent_pane_with_file_and_preview() {
         let base =
             std::env::temp_dir().join(format!("contexa-ui-recent-{}", std::process::id()));
@@ -1992,6 +2160,8 @@ mod tests {
 
         let text = render_text_sized(&mut app, 120, 40);
         assert!(text.contains("Tree:"), "missing tree hint:\n{text}");
+        assert!(text.contains('●'), "missing root/branch dots:\n{text}");
+        assert!(text.contains('├'), "missing branch lines:\n{text}");
         assert!(text.contains("main.rs"), "missing file:\n{text}");
         assert!(text.contains("README.md"), "missing file:\n{text}");
 

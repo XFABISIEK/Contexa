@@ -18,7 +18,7 @@ fn main() {
     res.set("LegalCopyright", "Copyright (c) 2026 Contexa contributors");
     res.set("OriginalFilename", "contexa.exe");
     res.set("ProductName", "Contexa");
-    res.set("ProductVersion", "0.1.0");
+    res.set("ProductVersion", env!("CARGO_PKG_VERSION"));
 
     if let Err(err) = res.compile() {
         println!("cargo:warning=Contexa icon not embedded ({err}); build continues without it");

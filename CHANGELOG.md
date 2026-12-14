@@ -3,6 +3,41 @@
 All notable changes to Contexa are documented here.
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- macOS and Linux builds: CI runs on Windows/macOS/Linux; the Release
+  workflow builds `contexa-linux-x64`, `contexa-linux-arm64`,
+  `contexa-macos-x64` and `contexa-macos-arm64` next to the Windows asset.
+  The self-updater picks the asset for the current OS/arch, and the
+  OpenCode token reader loads the system SQLite library on Unix
+  (`libsqlite3`) as well as Windows.
+- Token usage from Antigravity IDE and CLI (`~/.gemini/antigravity{,-cli}/brain/*/…/transcript.jsonl`,
+  per-step tokens, chunk/full transcript copies ignored) alongside
+  Claude Code, Codex, OpenCode, Gemini CLI and Aider.
+- Config detection for Claude Desktop's MSIX data dir
+  (`Claude-Data\<package>\claude_desktop_config.json`) and the Antigravity
+  desktop app (`app_storage.json`).
+- `o` opens the selected file/folder with the OS default app in the TUI
+  (tree entry, project/skill folder, config, recent file), plus
+  `contexa open <path>` in CLI mode.
+- Project memory: `m` in Projects creates `.contexa/memory.md` from a
+  skeleton (incl. a design-system section) or opens the existing memory
+  file; the detail header shows memory stats (lines · headings).
+- File-tree browser draws a root dot (`● project/`) and branch lines
+  ending in dots (`├─● name`).
+
+### Changed
+- UI polish: simpler sidebar config tiles (no bar glyphs, aligned file
+  names), settings current-row marker visible without focus, welcome
+  option lists vertically centred, accent-coloured dashboard card values,
+  dimmer list selection in unfocused panes, help-overlay scroll clamped
+  to wrapped lines, singular/plural in the token Sources line, and
+  per-tool suffixes for duplicate model rows in Tokens.
+- The bundled `contexa-control` skill is now a compact v2 text
+  (2.4 KB → 1.4 KB, fewer tokens every time an agent loads it); untouched
+  v1 installs are upgraded automatically on startup.
+
 ## [0.2.1] - 2026-12-13
 
 ### Fixed — navigation

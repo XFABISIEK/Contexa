@@ -13,7 +13,7 @@
   <a href="https://github.com/XFABISIEK/Contexa/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/XFABISIEK/Contexa?style=flat-square"></a>
   <a href="https://github.com/XFABISIEK/Contexa/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/XFABISIEK/Contexa/actions/workflows/ci.yml/badge.svg?style=flat-square"></a>
   <img alt="Rust edition 2021" src="https://img.shields.io/badge/rust-edition%202021-dea584?style=flat-square">
-  <img alt="Platform Windows" src="https://img.shields.io/badge/platform-Windows-0078D6?style=flat-square">
+  <img alt="Platform Windows, macOS, Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D6?style=flat-square">
   <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-green?style=flat-square">
 </p>
 
@@ -43,7 +43,7 @@ Everything runs locally — no network calls (except the optional update check) 
 
 ### Ready-made executable (recommended)
 
-Download `contexa-windows-x64.exe` from the latest release on the [Releases page](https://github.com/XFABISIEK/Contexa/releases/latest) and run it. You can also add its folder to `PATH` so `contexa` works in every terminal. The repo also contains `contexa.bat` (builds the release version and launches the app) and `make-shortcuts.ps1` (Desktop + Start-menu shortcuts).
+Download the asset for your system from the latest release on the [Releases page](https://github.com/XFABISIEK/Contexa/releases/latest) and run it: `contexa-windows-x64.exe` (Windows), `contexa-macos-arm64` / `contexa-macos-x64` (macOS), `contexa-linux-x64` / `contexa-linux-arm64` (Linux). You can also add its folder to `PATH` so `contexa` works in every terminal. The repo also contains `contexa.bat` (builds the release version and launches the app, Windows) and `make-shortcuts.ps1` (Desktop + Start-menu shortcuts). The built-in auto-updater always downloads the asset matching your OS.
 
 ### Building from source
 
@@ -52,7 +52,7 @@ Requires Rust (edition 2021):
 ```powershell
 cargo build --release
 .\target\release\contexa.exe
-cargo test --release    # 73 unit/integration tests (+1 ignored screenshot generator)
+cargo test --release    # 84 unit/integration tests (+1 ignored screenshot generator)
 ```
 
 On first launch (no settings file yet) Contexa shows a **welcome screen**: interface language (English, Polski, Español, Deutsch, Français — English preselected) and colour theme (Midnight, Forest, Sunset, Mono, Tokyonight, Catppuccin, Dracula, Gruvbox, Nord, Solarized), each with colour swatches. The choice is saved to `%APPDATA%\contexa\settings.json` and can be changed anytime in the **Settings** tab.
@@ -66,10 +66,10 @@ On startup (and on `r`) Contexa scans the disk. A tool appears only if its confi
 | Tool | Paths (short form) |
 |---|---|
 | Claude Code | `~/.claude/settings.json`, `~/.claude.json`, `$CLAUDE_CONFIG_DIR/settings.json` |
-| Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` |
+| Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json`, `%LOCALAPPDATA%\Claude-Data\<package>\claude_desktop_config.json` (MSIX install) |
 | Gemini CLI | `~/.gemini/settings.json` |
 | Antigravity CLI | `~/.gemini/antigravity-cli/settings.json` |
-| Antigravity IDE | `%APPDATA%\Antigravity\User\settings.json` |
+| Antigravity IDE | `%APPDATA%\Antigravity\User\settings.json`, `%APPDATA%\Antigravity\app_storage.json` (desktop app) |
 | Codex CLI | `~/.codex/config.toml`, `$CODEX_HOME/config.toml` |
 | Aider | `~/.aider.conf.yml`, `~/.aider.conf.yaml` |
 | OpenCode | `~/.config/opencode/opencode.json(.jsonc)`, `~/opencode.json(.jsonc)`, `%APPDATA%\opencode\…`, `$XDG_CONFIG_HOME/opencode/…`, `$OPENCODE_CONFIG(_DIR)` |
@@ -88,7 +88,7 @@ Detected automatically: the current directory plus `~/Projects`, `~/Desktop`, `~
 
 - a **quick summary** — stack, package name, languages (root + `src/` only), entry points and git branch (cheap, bounded reads, cached until `r`),
 - a **coloured file tree** (depth ≤ 3, build artefacts and `.git` skipped; directories highlighted) — press **`t`** to browse it interactively (↑↓ move, `←`/`→` collapse/expand or jump to parent/child, `Enter`/`Space` toggle, `e` edits the selected file),
-- previews of **rules** (`rules.md`/`AGENTS.md`/`CLAUDE.md`) and **context memory** (`memory.md`, `.contexa/memory.md`).
+- previews of **rules** (`rules.md`/`AGENTS.md`/`CLAUDE.md`) and **context memory** (`memory.md`, `.contexa/memory.md`) — the detail header shows memory stats (lines · headings); press **`m`** to create `.contexa/memory.md` when a project has none (skeleton with overview, conventions, a **design-system** section — colours, typography, spacing, components — decisions and TODO) or to open the existing memory file in your editor.
 
 **`a`** adds a directory manually, **`x`** removes the selected project; the on-disk registry (`%APPDATA%\contexa\projects.json`) keeps removed scanned projects hidden across rescans. **`e`** opens the project's rules/memory/entry file in your editor.
 
@@ -118,7 +118,7 @@ Usage is aggregated from local tool logs and presented by **day** (last 30 days 
 - a table of input/output/cache-read/cache-write/total with proportional bars,
 - a **per-model / per-company breakdown** for the selected period (provider + model id resolved to a vendor: Anthropic, OpenAI, Google, xAI, Z.AI, Meta, Mistral, DeepSeek, …).
 
-Sources: Claude Code `~/.claude/projects/**/*.jsonl` (message usage, deduplicated by message id), Codex `~/.codex/sessions/**/*.jsonl` (+ `archived_sessions`) (`token_count` deltas), OpenCode `~/.local/share/opencode/opencode.db` (SQLite via the system `winsqlite3.dll`, with per-session and legacy-storage fallbacks), Gemini CLI `~/.gemini/tmp/**/chats/*.jsonl`. Aider usage is estimated from `.aider.chat.history.md` files in projects (`Tokens: X sent, Y received` lines, attributed to the file's last-modified day). Antigravity (IDE/CLI) stores conversations as protobuf blobs inside per-conversation SQLite databases without token columns, so its usage cannot be read reliably and is not included. Loading is lazy (first visit to the tab); the Dashboard then shows a 30-day summary with the busiest day and top models. Dates are UTC.
+Sources: Claude Code `~/.claude/projects/**/*.jsonl` (message usage, deduplicated by message id), Codex `~/.codex/sessions/**/*.jsonl` (+ `archived_sessions`) (`token_count` deltas), OpenCode `~/.local/share/opencode/opencode.db` (SQLite via the system SQLite library — `winsqlite3.dll` / `libsqlite3`, with per-session and legacy-storage fallbacks), Gemini CLI `~/.gemini/tmp/**/chats/*.jsonl`, Antigravity IDE `~/.gemini/antigravity/brain/*/…/transcript.jsonl` and Antigravity CLI `~/.gemini/antigravity-cli/brain/*/…/transcript.jsonl` (per-step model + input/output/cache tokens, deduplicated by step; the chunk/full copies next to the transcript are ignored). Aider usage is estimated from `.aider.chat.history.md` files in projects (`Tokens: X sent, Y received` lines, attributed to the file's last-modified day). Loading is lazy (first visit to the tab); the Dashboard then shows a 30-day summary with the busiest day and top models. Dates are UTC.
 
 ### Recent changes (`Recent`)
 
@@ -139,6 +139,8 @@ Interface language, colour theme, reopening the welcome screen, **custom UI text
 | `Enter` | enter the pane from the menu; activate the focused row (setting value, project tree, skill toggle) |
 | `Space` | toggle skill on/off |
 | `e` | edit selected file (config / project rules / skill / recent file) in `$VISUAL`/`$EDITOR` — quoted paths and `.cmd` shims supported, platform editor fallback when the configured one is missing; a notice explains when there is nothing editable here |
+| `o` | open the selected file/folder with the OS default app (tree entry, project folder, config, skill folder, recent file); also `contexa open <path>` in CLI mode |
+| `m` | in Projects: create `.contexa/memory.md` (skeleton incl. design-system section) or open the existing memory file; in Tokens: month period |
 | in text prompts | `←`/`→`/`Home`/`End`/`Del` edit at the caret, `Ctrl+U` clears, `Ctrl+W` deletes a word, `Ctrl+C`/`Esc` cancels |
 | `d` / `b` | in the config pane: toggle snapshot diff / save snapshot as baseline |
 | `a` / `x` | add / remove project |
@@ -168,6 +170,7 @@ contexa project remove my-app         # remove by name or path
 contexa recent --json                 # recent file changes (projects + configs)
 contexa texts --json                  # custom-texts file path + active overrides
 contexa edit-config opencode --json   # print the config path (without --json: opens editor)
+contexa open <path>                   # launch file/folder with the OS default app
 contexa update --check --json         # report the latest version without installing
 contexa update                        # download and install the latest version
 ```
@@ -192,7 +195,7 @@ Example (`contexa tokens --period month --json`, abridged):
 
 ## Auto-update
 
-At TUI start (unless disabled in Settings) Contexa checks GitHub Releases in the background. When a newer version exists, the footer shows a notice and the Dashboard gains an `UPDATE AVAILABLE` line — press **`u`** to install: the `contexa-windows-x64.exe` asset is downloaded, verified against its SHA-256 digest, swapped in place of the running executable, and the new version is launched (the previous binary is removed on the next start). A file with a bad checksum never replaces a working install. HTTPS is handled by the system `curl.exe` (built into Windows 10/11), so the app needs no TLS library to build. Manually: `contexa update` / `contexa update --check`.
+At TUI start (unless disabled in Settings) Contexa checks GitHub Releases in the background. When a newer version exists, the footer shows a notice and the Dashboard gains an `UPDATE AVAILABLE` line — press **`u`** to install: the asset for your platform (`contexa-windows-x64.exe`, `contexa-linux-x64`, `contexa-macos-arm64`, …) is downloaded, verified against its SHA-256 digest, swapped in place of the running executable, and the new version is launched (the previous binary is removed on the next start). A file with a bad checksum never replaces a working install. HTTPS is handled by the system `curl` (built into Windows 10/11 and standard on macOS/Linux), so the app needs no TLS library to build. Manually: `contexa update` / `contexa update --check`.
 
 ## Connecting Contexa to your AI — tutorial
 
@@ -225,7 +228,7 @@ python scripts/render_screenshots.py              # render PNGs into assets/scre
 | `scripts/render_screenshots.py` | renders TestBackend screen dumps to PNG screenshots (needs `Pillow`) |
 | `CHANGELOG.md` | release history |
 
-Releases are automated: pushing a `v*` tag runs the **Release** workflow (`.github/workflows/release.yml`), which tests, builds `contexa-windows-x64.exe` on Windows and publishes it to the GitHub Release — the exact asset the auto-updater downloads. The **CI** workflow (`.github/workflows/ci.yml`) tests and builds on every push to `main` and on pull requests.
+Releases are automated: pushing a `v*` tag runs the **Release** workflow (`.github/workflows/release.yml`), which tests and builds all platform assets (Windows/Linux/macOS, x64 and ARM64) and publishes them to the GitHub Release — the auto-updater downloads the asset matching your OS. The **CI** workflow (`.github/workflows/ci.yml`) tests and builds on Windows, macOS and Linux on every push to `main` and on pull requests. (The repo uses SHA-256 git objects, so workflows clone with plain `git clone` instead of `actions/checkout`, which cannot initialise a SHA-256 repository.)
 
 ## License
 

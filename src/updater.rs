@@ -16,6 +16,21 @@ use std::sync::mpsc::{channel, Receiver};
 pub const REPO: &str = "XFABISIEK/Contexa";
 pub const ASSET_NAME: &str = "contexa-windows-x64.exe";
 
+/// Release asset file name for an OS/arch pair, matching the Release
+/// workflow matrix. Windows builds run under emulation on ARM64, so any
+/// Windows arch maps to the x64 asset. `None` for unsupported combos.
+pub fn asset_name_for(os: &str, arch: &str) -> Option<&'static str> {
+    match (os, arch) {
+        ("windows", _) => Some("contexa-windows-x64.exe"),
+        ("macos", "aarch64") => Some("contexa-macos-arm64"),
+        ("macos", "x86_64") => Some("contexa-macos-x64"),
+        ("linux", "x86_64") => Some("contexa-linux-x64"),
+        ("linux", "aarch64") => Some("contexa-linux-arm64"),
+        _ => None,
+    }
+}
+
+
 #[derive(Debug, Clone)]
 pub struct ReleaseInfo {
     pub version: String,
@@ -65,6 +80,10 @@ pub fn check_latest() -> Result<ReleaseInfo, String> {
 }
 
 pub fn parse_release(text: &str) -> Result<ReleaseInfo, String> {
+    parse_release_for(text, std::env::consts::OS, std::env::consts::ARCH)
+}
+
+fn parse_release_for(text: &str, os: &str, arch: &str) -> Result<ReleaseInfo, String> {
     let value: Value =
         serde_json::from_str(text).map_err(|err| format!("bad release JSON: {err}"))?;
     let tag = value
@@ -81,11 +100,13 @@ pub fn parse_release(text: &str) -> Result<ReleaseInfo, String> {
         .and_then(|u| u.as_str())
         .unwrap_or_default()
         .to_string();
+    let want = asset_name_for(os, arch).unwrap_or(ASSET_NAME);
     let (asset_name, asset_url, digest) = select_asset(
         value
             .get("assets")
             .cloned()
             .unwrap_or(Value::Null),
+        want,
     );
     Ok(ReleaseInfo {
         version,
@@ -97,10 +118,11 @@ pub fn parse_release(text: &str) -> Result<ReleaseInfo, String> {
     })
 }
 
-/// Picks the Windows executable asset: exact name first, then any `.exe`.
-fn select_asset(assets: Value) -> (String, Option<String>, Option<String>) {
+/// Picks this platform's asset: exact name first. On Windows any `.exe`
+/// asset is accepted as a fallback (older releases only ship that).
+fn select_asset(assets: Value, want: &str) -> (String, Option<String>, Option<String>) {
     let Some(list) = assets.as_array() else {
-        return (ASSET_NAME.to_string(), None, None);
+        return (want.to_string(), None, None);
     };
     let pick = |predicate: &dyn Fn(&str) -> bool| {
         list.iter().find_map(|asset| {
@@ -112,13 +134,14 @@ fn select_asset(assets: Value) -> (String, Option<String>, Option<String>) {
             }
         })
     };
-    let chosen = pick(&|name| name == ASSET_NAME).or_else(|| pick(&|name| name.ends_with(".exe")));
+    let chosen = pick(&|name| name == want)
+        .or_else(|| pick(&|name| want.ends_with(".exe") && name.ends_with(".exe")));
     match chosen {
         Some(asset) => (
             asset
                 .get("name")
                 .and_then(|n| n.as_str())
-                .unwrap_or(ASSET_NAME)
+                .unwrap_or(want)
                 .to_string(),
             asset
                 .get("browser_download_url")
@@ -129,7 +152,7 @@ fn select_asset(assets: Value) -> (String, Option<String>, Option<String>) {
                 .and_then(|d| d.as_str())
                 .map(|d| d.to_string()),
         ),
-        None => (ASSET_NAME.to_string(), None, None),
+        None => (want.to_string(), None, None),
     }
 }
 
@@ -177,11 +200,20 @@ pub fn spawn_check() -> Receiver<Result<ReleaseInfo, String>> {
 /// what makes the swap work; the `.old` copy is cleaned up on next start.
 pub fn install_update(info: &ReleaseInfo, respawn: bool) -> Result<PathBuf, String> {
     let Some(asset_url) = &info.asset_url else {
-        return Err(format!("release {} has no Windows asset", info.tag));
+        return Err(format!(
+            "release {} has no asset for this platform",
+            info.tag
+        ));
     };
     let exe = std::env::current_exe()
         .map_err(|err| format!("cannot locate current executable: {err}"))?;
-    let tmp = std::env::temp_dir().join(format!("contexa-update-{}.exe", info.version));
+    let suffix = if info.asset_name.ends_with(".exe") {
+        ".exe"
+    } else {
+        ""
+    };
+    let tmp =
+        std::env::temp_dir().join(format!("contexa-update-{}{suffix}", info.version));
     let tmp_str = tmp.to_string_lossy().into_owned();
     let output = run_curl(&[
         "-fSL",
@@ -221,6 +253,12 @@ pub fn install_update(info: &ReleaseInfo, respawn: bool) -> Result<PathBuf, Stri
         return Err(format!("cannot install new executable: {err}"));
     }
     let _ = fs::remove_file(&tmp);
+    // The downloaded file has no execute bit; the installed binary needs one.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&exe, fs::Permissions::from_mode(0o755));
+    }
 
     if respawn {
         let args: Vec<String> = std::env::args().skip(1).collect();
@@ -374,6 +412,14 @@ fn to_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// SHA-256 hex digest of in-memory data (used by the skill installer to
+/// recognise untouched v1 `contexa-control` installs).
+pub fn sha256_hex(data: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(data);
+    to_hex(&hasher.finalize())
+}
+
 fn sha256_file_hex(path: &Path) -> Result<String, String> {
     use std::io::Read;
     let mut file = fs::File::open(path)
@@ -437,10 +483,46 @@ mod tests {
             ],
         })
         .to_string();
-        let info = parse_release(&body).unwrap();
+        let info = parse_release_for(&body, "windows", "x86_64").unwrap();
         assert_eq!(info.version, "1.2.3");
         assert_eq!(info.asset_name, "contexa-windows-x64.exe");
         assert_eq!(info.asset_url.as_deref(), Some("https://example/contexa.exe"));
         assert_eq!(info.digest.as_deref(), Some("sha256:deadbeef"));
+    }
+
+    #[test]
+    fn parse_release_picks_platform_asset() {
+        let body = json!({
+            "tag_name": "v2.0.0",
+            "html_url": "https://example/v2.0.0",
+            "assets": [
+                {"name": "contexa-windows-x64.exe", "browser_download_url": "https://example/win.exe"},
+                {"name": "contexa-linux-x64", "browser_download_url": "https://example/linux"},
+                {"name": "contexa-macos-arm64", "browser_download_url": "https://example/mac"},
+            ],
+        })
+        .to_string();
+        assert_eq!(
+            parse_release_for(&body, "linux", "x86_64")
+                .unwrap()
+                .asset_name,
+            "contexa-linux-x64"
+        );
+        assert_eq!(
+            parse_release_for(&body, "macos", "aarch64")
+                .unwrap()
+                .asset_name,
+            "contexa-macos-arm64"
+        );
+        // Missing platform asset: name falls back, url stays None so the
+        // installer reports it instead of downloading the wrong binary.
+        let info = parse_release_for(&body, "macos", "x86_64").unwrap();
+        assert_eq!(info.asset_name, "contexa-macos-x64");
+        assert_eq!(info.asset_url, None);
+        assert_eq!(
+            asset_name_for("windows", "aarch64"),
+            Some("contexa-windows-x64.exe")
+        );
+        assert_eq!(asset_name_for("plan9", "x86_64"), None);
     }
 }

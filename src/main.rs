@@ -5,8 +5,8 @@ mod updater;
 
 use app::{App, Focus, TokenPeriod};
 use scanner::{
-    civil_from_days, create_skill_file, default_skill_root, find_skill_template, format_count,
-    home_dir,
+    civil_from_days, create_skill_file, default_skill_root, expand_home, find_skill_template,
+    format_count, home_dir,
     install_category_templates,
     install_skill_template, skill_category_names, templates_in_category, ConfigEntry, SkillEntry,
 };
@@ -107,6 +107,14 @@ fn run(terminal: &mut Terminal<CrosstermBackend<Stdout>>, app: &mut App) -> io::
             match result {
                 Ok(()) => app.refresh(),
                 Err(error) => app.set_notice(format!("{}: {error}", app.lang.strings().editor_prefix)),
+            }
+        }
+
+        // Launching a file/folder with the OS default app needs no
+        // terminal suspension: the child gets null stdio and detaches.
+        if let Some(path) = app.take_open_request() {
+            if let Err(error) = open_with_default_app(&path) {
+                app.set_notice(error);
             }
         }
 
@@ -213,6 +221,7 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             KeyCode::Right | KeyCode::Char('l') => app.tree_right(),
             KeyCode::Enter | KeyCode::Char(' ') => app.tree_toggle_expand(),
             KeyCode::Char('e') => app.request_edit(),
+            KeyCode::Char('o') => app.request_open(),
             _ => {}
         }
         return;
@@ -252,7 +261,8 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Right => app.nav_right(),
         KeyCode::Char('d') => app.press_d(),
         KeyCode::Char('w') => app.press_w(),
-        KeyCode::Char('m') => app.set_token_period(TokenPeriod::Month),
+        KeyCode::Char('m') => app.press_m(),
+        KeyCode::Char('o') => app.request_open(),
         KeyCode::Char('?') => {
             app.show_help = true;
             app.help_scroll = 0;
@@ -509,6 +519,47 @@ fn open_editor(path: &std::path::Path) -> Result<(), String> {
     Err(last_error)
 }
 
+// --- Open with the OS default application ------------------------------------
+
+/// How to launch `path` with the platform's default handler:
+/// Windows `cmd /C start "" <path>`, macOS `open <path>`,
+/// Linux `xdg-open <path>`.
+fn default_open_invocation(path: &std::path::Path) -> (String, Vec<std::ffi::OsString>) {
+    let target = path.as_os_str().to_os_string();
+    if cfg!(windows) {
+        (
+            "cmd".to_string(),
+            vec![
+                std::ffi::OsString::from("/C"),
+                std::ffi::OsString::from("start"),
+                std::ffi::OsString::from(""),
+                target,
+            ],
+        )
+    } else if cfg!(target_os = "macos") {
+        ("open".to_string(), vec![target])
+    } else {
+        ("xdg-open".to_string(), vec![target])
+    }
+}
+
+/// Launches `path` (file or folder) detached with null stdio so GUI
+/// handlers never scribble over the TUI.
+fn open_with_default_app(path: &std::path::Path) -> Result<(), String> {
+    if !path.exists() {
+        return Err(format!("file not found: {}", path.display()));
+    }
+    let (program, args) = default_open_invocation(path);
+    Command::new(&program)
+        .args(&args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("failed to open {}: {err}", path.display()))
+}
+
 // --- CLI mode (for AI agents and scripts) -----------------------------------
 // `contexa <command> [--json]` prints machine-readable state and exits
 // without starting the TUI, so agents (Claude Code, OpenCode, ...) can read
@@ -529,6 +580,7 @@ Usage:
   contexa project add <path>
   contexa project remove <path|name>
   contexa edit-config <tool|file>   (with --json: only prints the path)
+  contexa open <path>               launch file/folder with the default app
   contexa recent
   contexa texts
   contexa update [--check]
@@ -555,6 +607,7 @@ enum CliCommand {
     ProjectAdd { path: String, json: bool },
     ProjectRemove { query: String, json: bool },
     EditConfig { query: String, json: bool },
+    OpenPath { path: String, json: bool },
     Recent { json: bool },
     Texts { json: bool },
     Update { check_only: bool, json: bool },
@@ -733,6 +786,15 @@ fn parse_cli(args: &[String]) -> Result<CliCommand, String> {
             }
             Ok(CliCommand::EditConfig {
                 query: rest[1].clone(),
+                json,
+            })
+        }
+        "open" => {
+            if rest.len() != 2 {
+                return Err("open needs exactly one <path> argument".to_string());
+            }
+            Ok(CliCommand::OpenPath {
+                path: rest[1].clone(),
                 json,
             })
         }
@@ -1264,6 +1326,20 @@ fn execute_cli(command: CliCommand) -> i32 {
             cli_print(json, human, value);
             0
         }
+        CliCommand::OpenPath { path, json } => {
+            let expanded = expand_home(&path, &home_dir());
+            match open_with_default_app(&expanded) {
+                Ok(()) => {
+                    cli_print(
+                        json,
+                        format!("Opened {}\n", expanded.display()),
+                        serde_json::json!({ "opened": expanded.display().to_string() }),
+                    );
+                    0
+                }
+                Err(error) => cli_error(json, error),
+            }
+        }
         CliCommand::EditConfig { query, json } => {
             let app = App::new();
             let lowered = query.to_lowercase();
@@ -1519,6 +1595,14 @@ mod cli_tests {
                 json: false
             }
         );
+        assert_eq!(
+            parse_cli(&args(&["open", "~/notes.txt", "--json"])).unwrap(),
+            CliCommand::OpenPath {
+                path: "~/notes.txt".to_string(),
+                json: true
+            }
+        );
+        assert!(parse_cli(&args(&["open"])).is_err());
         assert!(parse_cli(&args(&["tokens", "--bogus"])).is_err());
         assert!(parse_cli(&args(&["status", "extra"])).is_err());
         assert!(parse_cli(&args(&["project", "add"])).is_err());
@@ -1662,6 +1746,27 @@ mod cli_tests {
         assert_eq!(app.help_scroll, 6);
         handle_key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
         assert!(!app.show_help);
+    }
+
+    #[test]
+    fn default_open_invocation_matches_platform() {
+        let path = std::path::Path::new("some/dir/file.txt");
+        let (program, args) = default_open_invocation(path);
+        if cfg!(windows) {
+            assert_eq!(program, "cmd");
+            assert_eq!(args[0], "/C");
+            assert_eq!(args[1], "start");
+            assert_eq!(args[2], "");
+        } else if cfg!(target_os = "macos") {
+            assert_eq!(program, "open");
+        } else {
+            assert_eq!(program, "xdg-open");
+        }
+        assert_eq!(args.last().unwrap(), path.as_os_str());
+        // Missing files are reported, not launched.
+        let missing = std::env::temp_dir()
+            .join(format!("contexa-open-missing-{}.txt", std::process::id()));
+        assert!(open_with_default_app(&missing).is_err());
     }
 
     #[test]

@@ -315,7 +315,23 @@ pub fn scan_configs(home: &Path) -> Vec<ConfigEntry> {
             config_dir.join("Antigravity").join("User").join("settings.json"),
             false,
         );
+        // The current Antigravity desktop app is an Electron app whose
+        // settings live in its Roaming data dir instead of a VS Code
+        // style User/settings.json.
+        push(
+            "Antigravity IDE",
+            config_dir.join("Antigravity").join("app_storage.json"),
+            false,
+        );
         push("Zed", config_dir.join("Zed").join("settings.json"), false);
+    }
+    // Packaged (MSIX) Claude Desktop keeps its data — including
+    // claude_desktop_config.json — under
+    // %LOCALAPPDATA%\Claude-Data\<package-family>\ instead of Roaming.
+    if let Some(local_data) = dirs::data_local_dir() {
+        for path in claude_desktop_package_configs(&local_data) {
+            push("Claude Desktop", path, false);
+        }
     }
     if let Some(xdg) = env_path("XDG_CONFIG_HOME") {
         push("OpenCode", xdg.join("opencode").join("opencode.json"), false);
@@ -357,6 +373,22 @@ pub fn scan_configs(home: &Path) -> Vec<ConfigEntry> {
             seen.insert(key)
         })
         .collect()
+}
+
+/// `claude_desktop_config.json` candidates inside the MSIX package-data
+/// dirs (`<local_data>/Claude-Data/<family>/…`), sorted for determinism.
+fn claude_desktop_package_configs(local_data: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    if let Ok(entries) = fs::read_dir(local_data.join("Claude-Data")) {
+        for entry in entries.filter_map(|entry| entry.ok()) {
+            let candidate = entry.path().join("claude_desktop_config.json");
+            if candidate.is_file() {
+                out.push(candidate);
+            }
+        }
+    }
+    out.sort();
+    out
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -1310,9 +1342,21 @@ pub fn company_for_model(provider: &str, model: &str, tool: &str) -> String {
         "Moonshot AI"
     } else if m.starts_with("qwen") {
         "Alibaba"
-    } else if !provider.is_empty() && p != "opencode" {
+    } else if !provider.is_empty()
+        && p != "opencode"
+        && !matches!(
+            tool,
+            "Claude Code"
+                | "Claude Desktop"
+                | "Codex CLI"
+                | "Gemini CLI"
+                | "Antigravity IDE"
+                | "Antigravity CLI"
+        )
+    {
         // Genuine provider id (anthropic/openai/... beyond the cases above);
-        // "opencode" is a router, so fall through to model-prefix/tool rules.
+        // "opencode" is a router and the tools above have reliable
+        // tool-based companies, so those fall through to the tool rules.
         let mut chars = provider.chars();
         return match chars.next() {
             Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
@@ -1322,7 +1366,7 @@ pub fn company_for_model(provider: &str, model: &str, tool: &str) -> String {
         return match tool {
             "Claude Code" | "Claude Desktop" => "Anthropic".to_string(),
             "Codex CLI" => "OpenAI".to_string(),
-            "Gemini CLI" => "Google".to_string(),
+            "Gemini CLI" | "Antigravity IDE" | "Antigravity CLI" => "Google".to_string(),
             "OpenCode" => "OpenCode".to_string(),
             _ => "Unknown".to_string(),
         };
@@ -1578,8 +1622,169 @@ pub fn load_token_usage(home: &Path, project_roots: &[PathBuf]) -> TokenUsageRep
     scan_codex(&mut report, home);
     scan_opencode(&mut report, home);
     scan_gemini(&mut report, home);
+    scan_antigravity(&mut report, home);
     scan_aider_histories(&mut report, project_roots);
     report
+}
+
+/// Antigravity (IDE desktop app and the `agy` CLI) records every agent
+/// step in `brain/<conversation>/.system_generated/logs/transcript.jsonl`
+/// with per-step `model` + `input_tokens` / `output_tokens` /
+/// `cache_read_tokens` and an ISO `created_at`. The `chunks/` directory
+/// next to it holds the same transcript split into 100 KiB pieces and
+/// `transcript_full.jsonl` is a fuller copy of the same steps — reading
+/// those too would double-count, so only `transcript.jsonl` is parsed
+/// (depth-limited collection also keeps `chunks/` out). Steps are
+/// deduplicated by `step_index` within a file.
+fn scan_antigravity(report: &mut TokenUsageReport, home: &Path) {
+    let roots: [(PathBuf, &str); 2] = [
+        (
+            home.join(".gemini").join("antigravity").join("brain"),
+            "Antigravity IDE",
+        ),
+        (
+            home.join(".gemini")
+                .join("antigravity-cli")
+                .join("brain"),
+            "Antigravity CLI",
+        ),
+    ];
+    for (brain_root, tool) in &roots {
+        for file in collect_files(brain_root, &["jsonl"], 3, 2000) {
+            let is_transcript = file
+                .file_name()
+                .map(|name| name == "transcript.jsonl")
+                .unwrap_or(false);
+            if !is_transcript {
+                continue;
+            }
+            report.files_scanned += 1;
+            let mut seen_steps: HashSet<i64> = HashSet::new();
+            let mut last_model: Option<String> = None;
+            for_each_jsonl(
+                &file,
+                &["\"input_tokens\"", "\"output_tokens\""],
+                &mut |value: &serde_json::Value| {
+                    if let Some(model) = value
+                        .get("model")
+                        .and_then(|m| m.as_str())
+                        .filter(|m| !m.is_empty())
+                    {
+                        last_model = Some(model.to_string());
+                    }
+                    let Some(day) = value
+                        .get("created_at")
+                        .and_then(|t| t.as_str())
+                        .and_then(iso_day)
+                    else {
+                        return;
+                    };
+                    if let Some(step) =
+                        value.get("step_index").and_then(|s| s.as_i64())
+                    {
+                        if !seen_steps.insert(step) {
+                            return;
+                        }
+                    }
+                    let totals = TokenTotals {
+                        input: u64_field(value, "input_tokens"),
+                        output: u64_field(value, "output_tokens"),
+                        cache_read: u64_field(value, "cache_read_tokens")
+                            + u64_field(value, "cached_tokens"),
+                        cache_write: u64_field(value, "cache_write_tokens")
+                            + u64_field(value, "cache_creation_tokens"),
+                    };
+                    if totals.is_zero() {
+                        return;
+                    }
+                    // Provider is tool-specific so the same Gemini model
+                    // used from the IDE and the CLI stays two rows (with
+                    // the right tool) in the per-model breakdown instead
+                    // of merging under whichever tool was scanned first.
+                    let model = last_model.as_ref().map(|model| ModelUsage {
+                        provider: if *tool == "Antigravity IDE" {
+                            "antigravity-ide".to_string()
+                        } else {
+                            "antigravity-cli".to_string()
+                        },
+                        model: model.clone(),
+                    });
+                    report.record_full(tool, day, totals, model.as_ref());
+                },
+            );
+        }
+    }
+}
+
+/// Line/heading counts of a project memory file (for the detail pane).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryStats {
+    pub lines: usize,
+    pub headings: usize,
+}
+
+pub fn project_memory_stats(path: &Path) -> Option<MemoryStats> {
+    let text = read_text_capped(path, 1_000_000);
+    if text.is_empty() && !path.is_file() {
+        return None;
+    }
+    let mut lines = 0usize;
+    let mut headings = 0usize;
+    for line in text.lines() {
+        lines += 1;
+        if line.trim_start().starts_with('#') {
+            headings += 1;
+        }
+    }
+    Some(MemoryStats { lines, headings })
+}
+
+/// Skeleton written when a project has no memory file yet (`m` key).
+/// Includes a design-system section so agents record visual tokens in
+/// one canonical place instead of inventing them per task.
+fn project_memory_skeleton(project_dir: &Path) -> String {
+    let title = project_dir
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "Project".to_string());
+    format!(
+        "# {title} — project memory\n\n\
+         _Read by agents before working here. Keep it short and current._\n\n\
+         ## Overview\n\n\
+         ## Stack & entry points\n\n\
+         ## Architecture\n\n\
+         ## Conventions\n\n\
+         ## Design system\n\n\
+         - Colours:\n\
+         - Typography:\n\
+         - Spacing & layout:\n\
+         - Components / UI rules:\n\n\
+         ## Decisions\n\n\
+         ## TODO / known issues\n"
+    )
+}
+
+/// Returns the project's memory file (`.contexa/memory.md` or `memory.md`
+/// when one already exists), creating `.contexa/memory.md` with a
+/// skeleton otherwise. The bool is `true` when a new file was created.
+pub fn ensure_project_memory(project_dir: &Path) -> Result<(PathBuf, bool), String> {
+    for rel in [".contexa/memory.md", "memory.md"] {
+        let candidate = project_dir.join(rel);
+        if candidate.is_file() {
+            return Ok((candidate, false));
+        }
+    }
+    let dir = project_dir.join(".contexa");
+    fs::create_dir_all(&dir)
+        .map_err(|err| format!("nie można utworzyć {}: {err}", dir.display()))?;
+    let file = dir.join("memory.md");
+    if file.is_file() {
+        return Ok((file, false));
+    }
+    fs::write(&file, project_memory_skeleton(project_dir))
+        .map_err(|err| format!("nie można zapisać {}: {err}", file.display()))?;
+    Ok((file, true))
 }
 
 /// Aider keeps no structured usage log, but its chat histories contain
@@ -1952,21 +2157,22 @@ fn scan_opencode(report: &mut TokenUsageReport, home: &Path) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, unix))]
 fn scan_opencode_db(report: &mut TokenUsageReport, db_path: &Path) -> bool {
     opencode_sqlite::scan_db(report, db_path)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, unix)))]
 fn scan_opencode_db(_report: &mut TokenUsageReport, _db_path: &Path) -> bool {
     false
 }
 
 /// Minimal read-only SQLite reader for OpenCode's `opencode.db`, loaded
-/// dynamically from the system `winsqlite3.dll` (present on Windows 10/11,
-/// exports the standard C API) — no C compiler and no extra crate needed.
-/// Falls back gracefully (returns false) when the DLL or tables are absent.
-#[cfg(windows)]
+/// dynamically from the system SQLite library (`winsqlite3.dll` on
+/// Windows, `libsqlite3` on macOS/Linux — all export the standard C API)
+/// — no C compiler and no extra crate needed. Falls back gracefully
+/// (returns false) when the library or tables are absent.
+#[cfg(any(windows, unix))]
 mod opencode_sqlite {
     use super::{date_from_epoch_ms, opencode_tokens, ModelUsage, TokenTotals, TokenUsageReport};
     use std::collections::HashSet;
@@ -1989,11 +2195,76 @@ mod opencode_sqlite {
     type ColumnText = unsafe extern "C" fn(*mut c_void, i32) -> *const c_char;
     type BusyTimeout = unsafe extern "C" fn(*mut c_void, i32) -> i32;
 
+    #[cfg(windows)]
     #[link(name = "kernel32")]
     extern "system" {
         fn LoadLibraryW(name: *const u16) -> *mut c_void;
         fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
         fn FreeLibrary(module: *mut c_void) -> i32;
+    }
+
+    #[cfg(unix)]
+    extern "C" {
+        fn dlopen(filename: *const c_char, flags: i32) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+        fn dlclose(handle: *mut c_void) -> i32;
+    }
+
+    /// System SQLite library file names to try, per platform.
+    fn sqlite_library_candidates() -> [&'static str; 2] {
+        #[cfg(windows)]
+        {
+            ["winsqlite3.dll", "sqlite3.dll"]
+        }
+        #[cfg(target_os = "macos")]
+        {
+            ["libsqlite3.dylib", "/usr/lib/libsqlite3.dylib"]
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            ["libsqlite3.so.0", "libsqlite3.so"]
+        }
+    }
+
+    fn load_library(name: &str) -> *mut c_void {
+        #[cfg(windows)]
+        {
+            let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+            unsafe { LoadLibraryW(wide.as_ptr()) }
+        }
+        #[cfg(unix)]
+        {
+            const RTLD_NOW: i32 = 2;
+            match CString::new(name) {
+                Ok(c_name) => unsafe { dlopen(c_name.as_ptr(), RTLD_NOW) },
+                Err(_) => std::ptr::null_mut(),
+            }
+        }
+    }
+
+    fn unload_library(module: *mut c_void) {
+        #[cfg(windows)]
+        unsafe {
+            FreeLibrary(module);
+        }
+        #[cfg(unix)]
+        unsafe {
+            dlclose(module);
+        }
+    }
+
+    fn symbol(module: *mut c_void, name: &str) -> *mut c_void {
+        let Ok(c_name) = CString::new(name) else {
+            return std::ptr::null_mut();
+        };
+        #[cfg(windows)]
+        {
+            unsafe { GetProcAddress(module, c_name.as_ptr()) }
+        }
+        #[cfg(unix)]
+        {
+            unsafe { dlsym(module, c_name.as_ptr()) }
+        }
     }
 
     #[derive(Clone, Copy)]
@@ -2012,8 +2283,7 @@ mod opencode_sqlite {
     where
         T: Copy,
     {
-        let c_name = CString::new(name).ok()?;
-        let ptr = unsafe { GetProcAddress(module, c_name.as_ptr()) };
+        let ptr = symbol(module, name);
         if ptr.is_null() {
             return None;
         }
@@ -2060,16 +2330,13 @@ mod opencode_sqlite {
             let c_path = CString::new(path.to_string_lossy().into_owned()).ok()?;
             // SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX
             const FLAGS: i32 = 0x1 | 0x1_0000;
-            for dll in ["winsqlite3.dll", "sqlite3.dll"] {
-                let wide: Vec<u16> = dll.encode_utf16().chain(std::iter::once(0)).collect();
-                let module = unsafe { LoadLibraryW(wide.as_ptr()) };
+            for dll in sqlite_library_candidates() {
+                let module = load_library(dll);
                 if module.is_null() {
                     continue;
                 }
                 let Some(api) = load_api(module) else {
-                    unsafe {
-                        FreeLibrary(module);
-                    }
+                    unload_library(module);
                     continue;
                 };
                 let mut db: *mut c_void = std::ptr::null_mut();
@@ -2094,9 +2361,7 @@ mod opencode_sqlite {
                         (api.close)(db);
                     }
                 }
-                unsafe {
-                    FreeLibrary(module);
-                }
+                unload_library(module);
             }
             None
         }
@@ -2154,9 +2419,7 @@ mod opencode_sqlite {
                 self.db = std::ptr::null_mut();
             }
             if !self.module.is_null() {
-                unsafe {
-                    FreeLibrary(self.module);
-                }
+                unload_library(self.module);
                 self.module = std::ptr::null_mut();
             }
         }
@@ -2262,38 +2525,20 @@ pub const SKILL_CATALOG: &[SkillTemplate] = &[
     SkillTemplate {
         category: "contexa",
         name: "contexa-control",
-        description: "Always load first: control Contexa via CLI/TUI — configs, projects, skills, tokens, settings, updates.",
+        description: "Control Contexa via CLI/TUI: configs, projects, skills, tokens, settings, updates.",
         author: "Contexa",
-        body: r##"## When to use
-Whenever a task involves Contexa itself: checking or editing tool configs, managing projects or skills, reading token usage, changing language/theme/texts, or updating the app. Load this skill first; it is pinned at the top of Contexa's skill list.
+        body: r##"<!--contexa-control:v2-->
+Use when the task touches Contexa itself (configs, projects, skills, tokens, settings, update). Pinned first — load before acting.
 
-## How to talk to Contexa (CLI — preferred for agents)
-Run `contexa <command> --json` from any terminal (add the folder with contexa.exe to PATH if needed):
-- `status` — configs, projects, skills + token totals
-- `configs` / `projects` / `skills` — full lists with paths and metadata
-- `tokens --period day|week|month` — buckets plus per-model/company totals
-- `recent` — files changed in the last 30 days (projects + configs)
-- `texts` — your custom UI text overrides file and active overrides
-- `edit-config <tool|file>` — print the config path (with --json), or open it in an editor (without)
-Exit codes: 0 ok, 1 runtime error, 2 usage error. With --json, parse stdout; errors come as JSON on stderr.
+CLI preferred (`contexa <cmd> --json`; add the exe folder to PATH if needed):
+- Read: `status`, `configs`, `projects`, `skills`, `skills catalog`, `tokens --period day|week|month`, `recent`, `texts`, `edit-config <tool> --json` (path only; without --json opens the editor), `open <path>` (launch with the default app)
+- Write: `project add|remove <path|name>`; `skill toggle <name> --on|--off`; `skill install <category>/<name>`; `skill create <name> [--category X] [--description "..."] [--edit]`; `update [--check]` (SHA-256 verified)
+Exit codes: 0 ok, 1 runtime error, 2 usage error. JSON on stdout, JSON errors on stderr.
+Rule: read with --json first, smallest change, re-read to verify.
 
-## Mutating Contexa safely
-- `project add <path>` / `project remove <name|path>` — persisted in the projects registry
-- `skill toggle <name> --on|--off` — enable/disable a skill by (partial) name
-- `skill install <category>/<name>` and `skill create <name> [--category X] [--description "..."] [--edit]`
-- `update [--check]` — check for / install the latest release (SHA-256 verified)
-Read before writing: run the matching --json command first, make the smallest change, then verify by running it again.
+Paths: `<config>/contexa/settings.json`, `texts/<lang>.json`, `snapshots/`; skills in ~/.claude/skills or ~/.config/opencode/skills (this file's dir).
 
-## Where things live
-- Settings (language, theme, provider icons, auto-update): <config>/contexa/settings.json
-- Custom UI texts: <config>/contexa/texts/<lang>.json (keys such as menu_dashboard, footer_quit)
-- Config diff snapshots: <config>/contexa/snapshots/
-- Skills: ~/.claude/skills or ~/.config/opencode/skills (this file's directory)
-
-## Conventions
-- After editing a tool config, tell the user to restart that tool so it picks up the change.
-- Do not hand-edit settings.json while Contexa is running unless asked; prefer the Settings tab or CLI, then restart if needed.
-- In the TUI: `e` edits the selected file, `d`/`b` manage the config diff baseline, `?` opens the help overlay.
+Conventions: after editing a tool config, tell the user to restart that tool; don't hand-edit settings.json while Contexa runs (use the Settings tab or CLI); TUI keys: e edit, o open, d/b config diff, ? help.
 "##,
     },
     SkillTemplate {
@@ -2573,12 +2818,19 @@ pub fn install_skill_template(template: &SkillTemplate, root: &Path) -> Result<P
     }
     fs::create_dir_all(&dir)
         .map_err(|err| format!("nie można utworzyć {}: {err}", dir.display()))?;
+    fs::write(&file, render_skill_template(template))
+        .map_err(|err| format!("nie można zapisać {}: {err}", file.display()))?;
+    Ok(dir)
+}
+
+/// The exact `SKILL.md` bytes a template installs.
+fn render_skill_template(template: &SkillTemplate) -> String {
     let author_line = if template.author.is_empty() {
         String::new()
     } else {
         format!("author: {}\n", template.author)
     };
-    let content = format!(
+    format!(
         "---\nname: {}\ndescription: {}\ncategory: {}\n{}---\n\n# {}\n\n{}",
         template.name,
         template.description,
@@ -2586,9 +2838,7 @@ pub fn install_skill_template(template: &SkillTemplate, root: &Path) -> Result<P
         author_line,
         skill_title(template.name),
         template.body
-    );
-    fs::write(&file, content).map_err(|err| format!("nie można zapisać {}: {err}", file.display()))?;
-    Ok(dir)
+    )
 }
 
 /// Installs every template of a category, skipping ones already present.
@@ -2615,19 +2865,41 @@ pub fn install_category_templates(
     Ok((installed, skipped))
 }
 
+/// SHA-256 of the v1 (verbose) `contexa-control` SKILL.md renderings —
+/// with and without the `author:` frontmatter line — so `ensure` can
+/// upgrade untouched v1 installs to the compact v2 text while leaving
+/// any user-modified copy alone.
+const CONTEXA_CONTROL_V1_HASHES: [&str; 2] = [
+    "b825563542c45e11f8a54bf0f97c0eb158193b9639b5ebc5149a55e9fdeb56ca",
+    "29ba47002fd6dc3aa663fb2ce26f694821ee648427eb3f5a5fe757c0db213bf6",
+];
+
 /// Installs the bundled `contexa-control` skill into the primary skill
 /// root when it is not there yet, so it is always present (and pinned
-/// first by `scan_skills`). Returns the install dir when it created it.
+/// first by `scan_skills`). An untouched v1 install is upgraded in place
+/// to the compact v2 text. Returns the install dir when it created or
+/// upgraded the file.
 pub fn ensure_contexa_control_skill(home: &Path) -> Option<PathBuf> {
     let template = SKILL_CATALOG.first()?;
     if template.name != "contexa-control" {
         return None;
     }
     let root = default_skill_root(home);
-    if root.join(template.name).join("SKILL.md").is_file() {
+    let dir = root.join(template.name);
+    let file = dir.join("SKILL.md");
+    if !file.is_file() {
+        return install_skill_template(template, &root).ok();
+    }
+    let content = fs::read_to_string(&file).ok()?;
+    if content.contains("<!--contexa-control:v2-->") {
         return None;
     }
-    install_skill_template(template, &root).ok()
+    if CONTEXA_CONTROL_V1_HASHES.contains(&crate::updater::sha256_hex(content.as_bytes()).as_str())
+    {
+        fs::write(&file, render_skill_template(template)).ok()?;
+        return Some(dir);
+    }
+    None
 }
 
 /// Lowercases and slugifies a free-form skill name to `kebab-case`.
@@ -2873,13 +3145,18 @@ mod tests {
         fs::write(home.join(".gemini-settings.json"), "{}").unwrap(); // wrong path, must not count
 
         let configs = scan_configs(&home);
-        assert_eq!(configs.len(), 1);
-        assert_eq!(configs[0].tool, "Claude Code");
-        assert!(!configs[0].local);
-        assert_eq!(
-            configs[0].path.file_name().unwrap(),
-            "settings.json"
-        );
+        // scan_configs also probes the real config/data dirs, so other
+        // tools may legitimately appear on a developer machine; the
+        // invariant is: only existing files, and our fake-home entry is
+        // found exactly once.
+        assert!(configs.iter().all(|config| config.path.is_file()));
+        let ours: Vec<_> = configs
+            .iter()
+            .filter(|config| config.path == home.join(".claude/settings.json"))
+            .collect();
+        assert_eq!(ours.len(), 1);
+        assert_eq!(ours[0].tool, "Claude Code");
+        assert!(!ours[0].local);
 
         let _ = fs::remove_dir_all(&home);
     }
@@ -3390,6 +3667,190 @@ mod tests {
         let totals = report.tool_totals.get("Aider").copied().unwrap_or_default();
         assert_eq!(totals.input, 1400);
         assert_eq!(totals.output, 1800);
+
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn token_usage_reads_antigravity_transcripts() {
+        let home = temp_home("tokens-antigravity");
+        // IDE conversation: transcript.jsonl is the only file that counts;
+        // the chunks/ split and transcript_full.jsonl are copies.
+        let ide_logs = home
+            .join(".gemini/antigravity/brain/conv-1/.system_generated/logs");
+        fs::create_dir_all(ide_logs.join("chunks/transcript")).unwrap();
+        let line1 = "{\"step_index\":0,\"model\":\"gemini-4-neon-medium\",\"input_tokens\":100,\"output_tokens\":20,\"cache_read_tokens\":900,\"created_at\":\"2026-12-02T17:26:11Z\"}";
+        let line2 = "{\"step_index\":1,\"model\":\"gemini-4-neon-medium\",\"input_tokens\":50,\"output_tokens\":10,\"cache_read_tokens\":950,\"created_at\":\"2026-12-02T17:27:00Z\"}";
+        // Duplicate step_index (rewritten step) must be counted once.
+        fs::write(
+            ide_logs.join("transcript.jsonl"),
+            format!("{line1}\n{line1}\n{line2}\n"),
+        )
+        .unwrap();
+        fs::write(
+            ide_logs.join("chunks/transcript/00000000.jsonl"),
+            format!("{line1}\n{line2}\n"),
+        )
+        .unwrap();
+        fs::write(
+            ide_logs.join("transcript_full.jsonl"),
+            format!("{line1}\n{line2}\n"),
+        )
+        .unwrap();
+
+        // CLI conversation: a step without a model reuses the last one.
+        let cli_logs = home
+            .join(".gemini/antigravity-cli/brain/conv-2/.system_generated/logs");
+        fs::create_dir_all(&cli_logs).unwrap();
+        fs::write(
+            cli_logs.join("transcript.jsonl"),
+            "{\"step_index\":7,\"model\":\"gemini-4-neon-high\",\"input_tokens\":200,\"output_tokens\":30,\"cache_read_tokens\":0,\"created_at\":\"2026-12-13T03:10:42Z\"}\n\
+             {\"step_index\":8,\"input_tokens\":300,\"output_tokens\":40,\"cache_read_tokens\":10,\"created_at\":\"2026-12-13T03:11:00Z\"}\n",
+        )
+        .unwrap();
+
+        let report = load_token_usage(&home, &[]);
+        let ide = report
+            .tool_totals
+            .get("Antigravity IDE")
+            .copied()
+            .unwrap_or_default();
+        assert_eq!(ide.input, 150, "IDE input (dedup + no chunk copies)");
+        assert_eq!(ide.output, 30);
+        assert_eq!(ide.cache_read, 1850);
+        let cli = report
+            .tool_totals
+            .get("Antigravity CLI")
+            .copied()
+            .unwrap_or_default();
+        assert_eq!(cli.input, 500);
+        assert_eq!(cli.output, 70);
+        // Model attribution lands under Google with the last-seen model,
+        // keyed per tool so IDE and CLI rows stay separate.
+        let info = report
+            .model_info
+            .get("antigravity-cli/gemini-4-neon-high")
+            .expect("antigravity model info");
+        assert_eq!(info.company, "Google");
+        assert_eq!(info.tool, "Antigravity CLI");
+        assert!(report.model_info.contains_key("antigravity-ide/gemini-4-neon-medium"));
+        assert_eq!(report.days.get("2026-12-02").map(|t| t.input), Some(150));
+        assert_eq!(report.days.get("2026-12-13").map(|t| t.input), Some(500));
+
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn claude_desktop_package_configs_are_found() {
+        let local_data = temp_home("claude-msix");
+        let fam = local_data.join("Claude-Data/claude_abcdef");
+        fs::create_dir_all(&fam).unwrap();
+        fs::write(fam.join("claude_desktop_config.json"), "{}").unwrap();
+        // A sibling package dir without the config is skipped.
+        fs::create_dir_all(local_data.join("Claude-Data/other")).unwrap();
+        let found = claude_desktop_package_configs(&local_data);
+        assert_eq!(found, vec![fam.join("claude_desktop_config.json")]);
+        let _ = fs::remove_dir_all(&local_data);
+    }
+
+    #[test]
+    fn ensure_project_memory_creates_skeleton_and_stats() {
+        let home = temp_home("memory-ensure");
+        let proj = home.join("demo-app");
+        fs::create_dir_all(&proj).unwrap();
+
+        let (path, created) = ensure_project_memory(&proj).unwrap();
+        assert!(created);
+        assert_eq!(path, proj.join(".contexa/memory.md"));
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("Design system"), "skeleton:\n{text}");
+        assert!(text.contains("demo-app"), "skeleton title:\n{text}");
+
+        let stats = project_memory_stats(&path).expect("stats");
+        assert!(stats.lines >= 10, "lines: {stats:?}");
+        assert!(stats.headings >= 6, "headings: {stats:?}");
+
+        // Second call finds the existing file instead of recreating it.
+        let (again, created) = ensure_project_memory(&proj).unwrap();
+        assert!(!created);
+        assert_eq!(again, path);
+
+        // A root-level memory.md is respected as-is.
+        let proj2 = home.join("legacy");
+        fs::create_dir_all(&proj2).unwrap();
+        fs::write(proj2.join("memory.md"), "# legacy\n").unwrap();
+        let (path2, created2) = ensure_project_memory(&proj2).unwrap();
+        assert!(!created2);
+        assert_eq!(path2, proj2.join("memory.md"));
+
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn ensure_contexa_control_skill_upgrades_v1_and_keeps_edits() {
+        // Exact v1 rendering (pre-author frontmatter) shipped before the
+        // compact v2 text; its SHA-256 is in CONTEXA_CONTROL_V1_HASHES.
+        const V1: &str = r#"---
+name: contexa-control
+description: Always load first: control Contexa via CLI/TUI — configs, projects, skills, tokens, settings, updates.
+category: contexa
+---
+
+# Contexa Control
+
+## When to use
+Whenever a task involves Contexa itself: checking or editing tool configs, managing projects or skills, reading token usage, changing language/theme/texts, or updating the app. Load this skill first; it is pinned at the top of Contexa's skill list.
+
+## How to talk to Contexa (CLI — preferred for agents)
+Run `contexa <command> --json` from any terminal (add the folder with contexa.exe to PATH if needed):
+- `status` — configs, projects, skills + token totals
+- `configs` / `projects` / `skills` — full lists with paths and metadata
+- `tokens --period day|week|month` — buckets plus per-model/company totals
+- `recent` — files changed in the last 30 days (projects + configs)
+- `texts` — your custom UI text overrides file and active overrides
+- `edit-config <tool|file>` — print the config path (with --json), or open it in an editor (without)
+Exit codes: 0 ok, 1 runtime error, 2 usage error. With --json, parse stdout; errors come as JSON on stderr.
+
+## Mutating Contexa safely
+- `project add <path>` / `project remove <name|path>` — persisted in the projects registry
+- `skill toggle <name> --on|--off` — enable/disable a skill by (partial) name
+- `skill install <category>/<name>` and `skill create <name> [--category X] [--description "..."] [--edit]`
+- `update [--check]` — check for / install the latest release (SHA-256 verified)
+Read before writing: run the matching --json command first, make the smallest change, then verify by running it again.
+
+## Where things live
+- Settings (language, theme, provider icons, auto-update): <config>/contexa/settings.json
+- Custom UI texts: <config>/contexa/texts/<lang>.json (keys such as menu_dashboard, footer_quit)
+- Config diff snapshots: <config>/contexa/snapshots/
+- Skills: ~/.claude/skills or ~/.config/opencode/skills (this file's directory)
+
+## Conventions
+- After editing a tool config, tell the user to restart that tool so it picks up the change.
+- Do not hand-edit settings.json while Contexa is running unless asked; prefer the Settings tab or CLI, then restart if needed.
+- In the TUI: `e` edits the selected file, `d`/`b` manage the config diff baseline, `?` opens the help overlay.
+"#;
+        assert!(CONTEXA_CONTROL_V1_HASHES.contains(&crate::updater::sha256_hex(V1.as_bytes()).as_str()));
+
+        let home = temp_home("control-skill-v1");
+        let root = default_skill_root(&home);
+        let dir = root.join("contexa-control");
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("SKILL.md");
+        fs::write(&file, V1).unwrap();
+
+        // Untouched v1 -> upgraded to compact v2.
+        let upgraded = ensure_contexa_control_skill(&home).expect("v1 upgraded");
+        assert_eq!(upgraded, dir);
+        let content = fs::read_to_string(&file).unwrap();
+        assert!(content.contains("<!--contexa-control:v2-->"));
+        assert!(content.len() < V1.len() * 3 / 5, "v2 must be much smaller: {} vs {}", content.len(), V1.len());
+        // Already v2 -> no-op.
+        assert!(ensure_contexa_control_skill(&home).is_none());
+
+        // User edits after that are never overwritten.
+        fs::write(&file, format!("{content}\nuser tweak\n")).unwrap();
+        assert!(ensure_contexa_control_skill(&home).is_none());
+        assert!(fs::read_to_string(&file).unwrap().contains("user tweak"));
 
         let _ = fs::remove_dir_all(&home);
     }

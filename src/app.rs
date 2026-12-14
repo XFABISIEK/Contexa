@@ -531,6 +531,8 @@ pub struct Strings {
     pub proj_markers: &'static str,
     pub proj_rules: &'static str,
     pub proj_memory: &'static str,
+    pub proj_memory_create_hint: &'static str,
+    pub proj_memory_stats: &'static str,
     pub word_found: &'static str,
     pub proj_quick_heading: &'static str,
     pub proj_tree_heading: &'static str,
@@ -595,8 +597,10 @@ pub struct Strings {
     pub notice_removed: &'static str,
     pub notice_installed: &'static str,
     pub notice_created: &'static str,
+    pub notice_memory_created: &'static str,
     pub editor_prefix: &'static str,
     pub err_no_file_to_edit: &'static str,
+    pub err_no_file_to_open: &'static str,
     pub empty_projects: &'static str,
     pub empty_skills: &'static str,
     pub err_empty_input: &'static str,
@@ -662,6 +666,8 @@ const STRINGS_EN: Strings = Strings {
     proj_markers: "Markers",
     proj_rules: "Rules",
     proj_memory: "Memory",
+    proj_memory_create_hint: "press m to create",
+    proj_memory_stats: "{} lines · {} headings",
     word_found: "found",
     proj_quick_heading: "--- quick summary (root + src/ only) ---",
     proj_tree_heading: "--- file tree (max depth 3) ---",
@@ -726,8 +732,10 @@ const STRINGS_EN: Strings = Strings {
     notice_removed: "Removed project {}",
     notice_installed: "Installed skill {}",
     notice_created: "Created skill {}",
+    notice_memory_created: "Created memory file {}",
     editor_prefix: "Editor",
     err_no_file_to_edit: "No file to edit here (select a config, skill, project file or recent file first)",
+    err_no_file_to_open: "No file or folder to open here",
     empty_projects: "No projects found. Press r to rescan after adding one.",
     empty_skills: "No local skills found. Press r to rescan.",
     err_empty_input: "empty input",
@@ -793,6 +801,8 @@ const STRINGS_PL: Strings = Strings {
     proj_markers: "Znaczniki",
     proj_rules: "Zasady",
     proj_memory: "Pamięć",
+    proj_memory_create_hint: "naciśnij m, aby utworzyć",
+    proj_memory_stats: "{} linii · {} nagłówków",
     word_found: "znaleziono",
     proj_quick_heading: "--- szybkie podsumowanie (katalog główny + src/) ---",
     proj_tree_heading: "--- drzewko plików (maks. głębokość 3) ---",
@@ -857,8 +867,10 @@ const STRINGS_PL: Strings = Strings {
     notice_removed: "Usunięto projekt {}",
     notice_installed: "Zainstalowano skill {}",
     notice_created: "Utworzono skill {}",
+    notice_memory_created: "Utworzono plik pamięci {}",
     editor_prefix: "Edytor",
     err_no_file_to_edit: "Brak pliku do edycji tutaj (najpierw zaznacz config, skill, plik projektu albo ostatnią zmianę)",
+    err_no_file_to_open: "Brak pliku lub folderu do otwarcia tutaj",
     empty_projects: "Nie znaleziono projektów. Naciśnij r, aby przeskanować ponownie po dodaniu projektu.",
     empty_skills: "Nie znaleziono lokalnych skilli. Naciśnij r, aby przeskanować ponownie.",
     err_empty_input: "puste pole",
@@ -924,6 +936,8 @@ const STRINGS_ES: Strings = Strings {
     proj_markers: "Marcadores",
     proj_rules: "Reglas",
     proj_memory: "Memoria",
+    proj_memory_create_hint: "pulsa m para crear",
+    proj_memory_stats: "{} líneas · {} encabezados",
     word_found: "encontrado",
     proj_quick_heading: "--- resumen rápido (raíz + src/) ---",
     proj_tree_heading: "--- árbol de archivos (máx. profundidad 3) ---",
@@ -988,8 +1002,10 @@ const STRINGS_ES: Strings = Strings {
     notice_removed: "Proyecto eliminado {}",
     notice_installed: "Habilidad instalada {}",
     notice_created: "Habilidad creada {}",
+    notice_memory_created: "Archivo de memoria creado {}",
     editor_prefix: "Editor",
     err_no_file_to_edit: "Sin archivo para editar aquí (selecciona primero un config, skill, archivo de proyecto o reciente)",
+    err_no_file_to_open: "Sin archivo ni carpeta para abrir aquí",
     empty_projects: "No se encontraron proyectos. Pulsa r para volver a escanear tras añadir uno.",
     empty_skills: "No se encontraron habilidades locales. Pulsa r para volver a escanear.",
     err_empty_input: "campo vacío",
@@ -1055,6 +1071,8 @@ const STRINGS_DE: Strings = Strings {
     proj_markers: "Marker",
     proj_rules: "Regeln",
     proj_memory: "Speicher",
+    proj_memory_create_hint: "m zum Erstellen drücken",
+    proj_memory_stats: "{} Zeilen · {} Überschriften",
     word_found: "gefunden",
     proj_quick_heading: "--- Kurzübersicht (Root + src/) ---",
     proj_tree_heading: "--- Dateibaum (max. Tiefe 3) ---",
@@ -1120,8 +1138,10 @@ const STRINGS_DE: Strings = Strings {
     notice_removed: "Projekt entfernt: {}",
     notice_installed: "Skill installiert: {}",
     notice_created: "Skill erstellt: {}",
+    notice_memory_created: "Speicherdatei erstellt: {}",
     editor_prefix: "Editor",
     err_no_file_to_edit: "Keine Datei zum Bearbeiten hier (erst eine Config, einen Skill, eine Projektdatei oder eine aktuelle Datei auswählen)",
+    err_no_file_to_open: "Keine Datei oder Ordner zum Öffnen hier",
     empty_projects: "Keine Projekte gefunden. Drücke r, um nach dem Hinzufügen erneut zu scannen.",
     empty_skills: "Keine lokalen Skills gefunden. Drücke r, um erneut zu scannen.",
     err_empty_input: "leeres Feld",
@@ -1187,6 +1207,8 @@ const STRINGS_FR: Strings = Strings {
     proj_markers: "Marqueurs",
     proj_rules: "Règles",
     proj_memory: "Mémoire",
+    proj_memory_create_hint: "m pour créer",
+    proj_memory_stats: "{} lignes · {} titres",
     word_found: "trouvé",
     proj_quick_heading: "--- résumé rapide (racine + src/) ---",
     proj_tree_heading: "--- arborescence (profondeur max. 3) ---",
@@ -1251,8 +1273,10 @@ const STRINGS_FR: Strings = Strings {
     notice_removed: "Projet supprimé : {}",
     notice_installed: "Compétence installée : {}",
     notice_created: "Compétence créée : {}",
+    notice_memory_created: "Fichier mémoire créé : {}",
     editor_prefix: "Éditeur",
     err_no_file_to_edit: "Aucun fichier à modifier ici (sélectionnez d’abord un config, une compétence, un fichier du projet ou un fichier récent)",
+    err_no_file_to_open: "Aucun fichier ni dossier à ouvrir ici",
     empty_projects: "Aucun projet trouvé. Appuyez sur r pour rescanner après en avoir ajouté un.",
     empty_skills: "Aucune compétence locale trouvée. Appuyez sur r pour rescanner.",
     err_empty_input: "champ vide",
@@ -1299,6 +1323,8 @@ pub struct App {
     pub notice: Option<String>,
     /// Config file waiting to be opened in an external editor.
     pending_edit: Option<PathBuf>,
+    /// File/folder waiting to be launched with the OS default app (`o`).
+    pending_open: Option<PathBuf>,
     /// Recently changed files, loaded lazily on first visit to Recent.
     pub recent_files: Option<Vec<RecentFile>>,
     pub recent_index: usize,
@@ -1376,6 +1402,7 @@ impl App {
             input_error: None,
             notice: None,
             pending_edit: None,
+            pending_open: None,
             show_help: false,
             help_scroll: 0,
             projects_state,
@@ -2457,6 +2484,52 @@ impl App {
         self.pending_edit.take()
     }
 
+    /// Queues the current file/folder to be launched with the OS default
+    /// application (`o` key): the selected config or recent file, the
+    /// highlighted tree entry, the project folder, or the skill folder.
+    pub fn request_open(&mut self) {
+        let target: Option<PathBuf> = match self.selected_item() {
+            MenuItem::Config(index) => self
+                .scan
+                .configs
+                .get(index)
+                .map(|config| config.path.clone())
+                .filter(|path| path.exists()),
+            MenuItem::Projects => {
+                if self.tree_mode {
+                    self.tree_selected_path().filter(|path| path.exists())
+                } else {
+                    self.scan
+                        .projects
+                        .get(self.project_index)
+                        .map(|project| project.path.clone())
+                        .filter(|path| path.exists())
+                }
+            }
+            MenuItem::Skills => self
+                .scan
+                .skills
+                .get(self.skill_index)
+                .map(|skill| skill.path.clone())
+                .filter(|path| path.exists()),
+            MenuItem::Recent => self
+                .selected_recent()
+                .map(|file| file.path.clone())
+                .filter(|path| path.exists()),
+            _ => None,
+        };
+        match target {
+            Some(path) => self.pending_open = Some(path),
+            None => {
+                self.notice = Some(self.lang.strings().err_no_file_to_open.to_string());
+            }
+        }
+    }
+
+    pub fn take_open_request(&mut self) -> Option<PathBuf> {
+        self.pending_open.take()
+    }
+
     pub fn set_notice(&mut self, notice: String) {
         self.notice = Some(notice);
     }
@@ -2893,6 +2966,44 @@ impl App {
                 self.config_wrap = !self.config_wrap;
                 if self.config_wrap {
                     self.config_hscroll = 0;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `m` key: in Tokens jumps to the month period (as before); in
+    /// Projects creates the project memory file when missing
+    /// (`.contexa/memory.md` skeleton) and opens it — or opens the
+    /// existing memory file — in the external editor.
+    pub fn press_m(&mut self) {
+        match self.selected_item() {
+            MenuItem::Tokens => self.set_token_period(TokenPeriod::Month),
+            MenuItem::Projects => {
+                let Some(project) = self.scan.projects.get(self.project_index).cloned() else {
+                    return;
+                };
+                match crate::scanner::ensure_project_memory(&project.path) {
+                    Ok((path, created)) => {
+                        self.refresh();
+                        if let Some(index) = self
+                            .scan
+                            .projects
+                            .iter()
+                            .position(|candidate| candidate.path == project.path)
+                        {
+                            self.project_index = index;
+                        }
+                        self.refresh_content();
+                        self.pending_edit = Some(path.clone());
+                        if created {
+                            self.notice = Some(tpl(
+                                self.lang.strings().notice_memory_created,
+                                std::slice::from_ref(&path.display().to_string()),
+                            ));
+                        }
+                    }
+                    Err(error) => self.notice = Some(error),
                 }
             }
             _ => {}
@@ -3542,16 +3653,28 @@ impl App {
         }
         match &project.context {
             Some(path) => {
+                let suffix = crate::scanner::project_memory_stats(path)
+                    .map(|stats| {
+                        format!(
+                            " · {}",
+                            tpl(
+                                s.proj_memory_stats,
+                                &[stats.lines.to_string(), stats.headings.to_string()],
+                            )
+                        )
+                    })
+                    .unwrap_or_default();
                 out.push_str(&format!(
-                    "{}: {} ({})\n\n",
+                    "{}: {} ({}{})\n\n",
                     s.proj_memory,
                     path.display(),
-                    s.word_found
+                    s.word_found,
+                    suffix
                 ))
             }
             None => out.push_str(&format!(
-                "{}: — (memory.md / .contexa/memory.md)\n\n",
-                s.proj_memory
+                "{}: — (memory.md / .contexa/memory.md · {})\n\n",
+                s.proj_memory, s.proj_memory_create_hint
             )),
         }
 
@@ -4763,6 +4886,83 @@ mod tests {
         app.tree_mode = false;
         app.request_edit();
         assert_eq!(app.take_edit_request(), Some(rules));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn press_m_creates_project_memory_and_queues_editor() {
+        let base =
+            std::env::temp_dir().join(format!("contexa-memory-{}", std::process::id()));
+        let proj = base.join("demo");
+        std::fs::create_dir_all(&proj).unwrap();
+
+        let make_app = |path: PathBuf| {
+            let mut app = App::new();
+            app.show_welcome = false;
+            app.scan.projects = vec![crate::scanner::ProjectEntry {
+                name: "demo".to_string(),
+                path,
+                markers: Vec::new(),
+                rules: None,
+                context: None,
+            }];
+            app.menu_items = vec![MenuItem::Projects];
+            app.selected = 0;
+            app.project_index = 0;
+            app
+        };
+
+        // Missing memory -> skeleton created, queued for the editor.
+        // (press_m rescans afterwards, so each scenario uses a fresh App
+        // instead of pressing twice on the same one.)
+        let mut app = make_app(proj.clone());
+        app.press_m();
+        let expected = proj.join(".contexa/memory.md");
+        assert!(expected.is_file(), "memory skeleton created");
+        assert_eq!(app.take_edit_request(), Some(expected.clone()));
+        assert!(app.notice.is_some(), "creation notice shown");
+
+        // Existing memory -> opened as-is, no notice, content untouched.
+        let proj2 = base.join("legacy");
+        std::fs::create_dir_all(proj2.join(".contexa")).unwrap();
+        let existing = proj2.join(".contexa/memory.md");
+        std::fs::write(&existing, "# my notes\n").unwrap();
+        let mut app = make_app(proj2);
+        app.press_m();
+        assert_eq!(app.take_edit_request(), Some(existing.clone()));
+        assert_eq!(std::fs::read_to_string(&existing).unwrap(), "# my notes\n");
+        assert!(app.notice.is_none(), "no creation notice for existing file");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn request_open_queues_existing_targets() {
+        let base =
+            std::env::temp_dir().join(format!("contexa-open-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let file = base.join("settings.json");
+        std::fs::write(&file, "{}").unwrap();
+
+        let mut app = App::new();
+        app.show_welcome = false;
+        // Dashboard: nothing to open -> notice, nothing queued.
+        app.menu_items = vec![MenuItem::Dashboard];
+        app.selected = 0;
+        app.request_open();
+        assert!(app.take_open_request().is_none());
+        assert!(app.notice.is_some());
+
+        app.scan.configs = vec![ConfigEntry {
+            tool: "Demo".to_string(),
+            path: file.clone(),
+            local: false,
+        }];
+        app.menu_items = vec![MenuItem::Config(0)];
+        app.selected = 0;
+        app.request_open();
+        assert_eq!(app.take_open_request(), Some(file));
 
         let _ = std::fs::remove_dir_all(&base);
     }
