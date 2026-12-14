@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Discussions / questions
+    url: https://github.com/XFABISIEK/Contexa/releases
+    about: There is no forum yet — browse releases and the README (controls, CLI, troubleshooting) for answers first.
+  - name: Security reports
+    url: https://github.com/XFABISIEK/Contexa/blob/main/SECURITY.md
+    about: Please do not report vulnerabilities in public issues — follow the security policy instead.

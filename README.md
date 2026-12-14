@@ -14,12 +14,24 @@
   <a href="https://github.com/XFABISIEK/Contexa/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/XFABISIEK/Contexa/actions/workflows/ci.yml/badge.svg?style=flat-square"></a>
   <img alt="Rust edition 2021" src="https://img.shields.io/badge/rust-edition%202021-dea584?style=flat-square">
   <img alt="Platform Windows, macOS, Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D6?style=flat-square">
-  <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-green?style=flat-square">
+  <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-green?style=flat-square"></a>
+  <a href="https://github.com/XFABISIEK/Contexa/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/XFABISIEK/Contexa/total?style=flat-square"></a>
 </p>
 
 Contexa is a Rust TUI that brings everything you manage across AI tools into a single terminal window: **detected configs** (Claude Code, Codex, Gemini/Antigravity, Aider, OpenCode and more), **projects** with rules and context memory, **skills** you can preview, toggle and install from a built-in catalogue, **token usage** by day/week/month and by model/company, and **recent file changes** made by AI tools.
 
 Everything runs locally — no network calls (except the optional update check) and no telemetry. The event loop is fully event-driven (blocking `read()`, zero CPU at idle). The interface ships in **5 languages** (English, Polski, Español, Deutsch, Français) and **10 colour themes**.
+
+**Highlights**
+
+- **Every config in one place** — Claude Code, Codex, Gemini/Antigravity, Aider, OpenCode and more, with an external-editor flow (`e`) and snapshot diffs (`d`/`b`)
+- **Projects with memory** — rules & context previews, one-key memory creation (`m`, skeleton with a design-system section), and an interactive file-tree browser (`t`)
+- **Skills in seconds** — browse, toggle (`Space`), install from the built-in catalogue (`i`) or create your own (`n`)
+- **Token usage from all your tools** — Claude Code, Codex, OpenCode, Gemini CLI, Antigravity (IDE + CLI) and Aider, by day/week/month with a heatmap and per-model breakdown
+- **Agent-ready CLI** — the same state as text/JSON for scripts and AI tools (`contexa status --json`)
+- **Fast & local** — event-driven TUI, zero CPU at idle, no telemetry, ~2 MB single binary, self-updating
+
+Contents: [Screenshots](#screenshots) · [Installation](#installation) · [Features](#features) · [Controls](#controls) · [CLI mode](#cli-mode-for-ai-agents) · [Auto-update](#auto-update) · [Development](#development) · [License](#license)
 
 ## Screenshots
 
@@ -43,7 +55,17 @@ Everything runs locally — no network calls (except the optional update check) 
 
 ### Ready-made executable (recommended)
 
-Download the asset for your system from the latest release on the [Releases page](https://github.com/XFABISIEK/Contexa/releases/latest) and run it: `contexa-windows-x64.exe` (Windows), `contexa-macos-arm64` / `contexa-macos-x64` (macOS), `contexa-linux-x64` / `contexa-linux-arm64` (Linux). You can also add its folder to `PATH` so `contexa` works in every terminal. The repo also contains `contexa.bat` (builds the release version and launches the app, Windows) and `make-shortcuts.ps1` (Desktop + Start-menu shortcuts). The built-in auto-updater always downloads the asset matching your OS.
+Download the asset for your system (or grab it from the [Releases page](https://github.com/XFABISIEK/Contexa/releases/latest)) and run it:
+
+| Platform | Download |
+|---|---|
+| Windows (x64) | [`contexa-windows-x64.exe`](https://github.com/XFABISIEK/Contexa/releases/latest/download/contexa-windows-x64.exe) |
+| macOS (Apple Silicon) | [`contexa-macos-arm64`](https://github.com/XFABISIEK/Contexa/releases/latest/download/contexa-macos-arm64) |
+| macOS (Intel) | [`contexa-macos-x64`](https://github.com/XFABISIEK/Contexa/releases/latest/download/contexa-macos-x64) |
+| Linux (x64) | [`contexa-linux-x64`](https://github.com/XFABISIEK/Contexa/releases/latest/download/contexa-linux-x64) |
+| Linux (ARM64) | [`contexa-linux-arm64`](https://github.com/XFABISIEK/Contexa/releases/latest/download/contexa-linux-arm64) |
+
+Add its folder to `PATH` so `contexa` works in every terminal. The repo also contains `contexa.bat` (builds the release version and launches the app, Windows) and `make-shortcuts.ps1` (Desktop + Start-menu shortcuts). The built-in auto-updater always downloads the asset matching your OS.
 
 ### Building from source
 
@@ -179,7 +201,8 @@ contexa update                        # download and install the latest version
 
 Exit codes: `0` success, `1` runtime error, `2` usage error. `contexa --help` prints the same list. The CLI is intentionally English-only as a machine interface.
 
-Example (`contexa tokens --period month --json`, abridged):
+<details>
+<summary><strong>Example:</strong> <code>contexa tokens --period month --json</code> output (abridged)</summary>
 
 ```json
 {
@@ -194,6 +217,8 @@ Example (`contexa tokens --period month --json`, abridged):
   ]
 }
 ```
+
+</details>
 
 ## Auto-update
 
@@ -234,4 +259,6 @@ Releases are automated: pushing a `v*` tag runs the **Release** workflow (`.gith
 
 ## License
 
-MIT — see [github.com/XFABISIEK/Contexa](https://github.com/XFABISIEK/Contexa).
+MIT — see [LICENSE](LICENSE).
+
+Community: [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security policy](SECURITY.md) · [Accessibility](ACCESSIBILITY.md) · [Changelog](CHANGELOG.md)
