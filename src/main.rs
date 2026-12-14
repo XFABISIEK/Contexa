@@ -118,6 +118,24 @@ fn run(terminal: &mut Terminal<CrosstermBackend<Stdout>>, app: &mut App) -> io::
             }
         }
 
+        if let Some(text) = app.take_copy_request() {
+            match copy_to_clipboard(&text) {
+                Ok(()) => app.set_notice(
+                    app.lang
+                        .strings()
+                        .notice_copied
+                        .replace("{}", &text),
+                ),
+                Err(error) => app.set_notice(error),
+            }
+        }
+
+        if let Some(dir) = app.take_terminal_request() {
+            if let Err(error) = open_terminal_here(&dir) {
+                app.set_notice(error);
+            }
+        }
+
         // Self-update: suspend the TUI, download + swap the executable,
         // launch the new version and exit this (old) process.
         if let Some(info) = app.take_install_request() {
@@ -222,6 +240,8 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
             KeyCode::Enter | KeyCode::Char(' ') => app.tree_toggle_expand(),
             KeyCode::Char('e') => app.request_edit(),
             KeyCode::Char('o') => app.request_open(),
+            KeyCode::Char('c') => app.request_copy_path(),
+            KeyCode::Char('T') => app.request_terminal(),
             _ => {}
         }
         return;
@@ -280,6 +300,8 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
         KeyCode::Char('t') => app.toggle_tree_mode(),
         KeyCode::Char('u') => app.request_install(),
         KeyCode::Char('e') => app.request_edit(),
+        KeyCode::Char('c') => app.request_copy_path(),
+        KeyCode::Char('T') => app.request_terminal(),
         KeyCode::Char('a') => app.begin_add_project(),
         KeyCode::Char('i') => app.begin_install_skill(),
         KeyCode::Char('x') | KeyCode::Delete => app.remove_selected_project(),
@@ -558,6 +580,138 @@ fn open_with_default_app(path: &std::path::Path) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|err| format!("failed to open {}: {err}", path.display()))
+}
+
+// --- Clipboard and terminal launching ----------------------------------------
+
+/// Clipboard programs to try, in order, per platform. Each reads the
+/// text from stdin.
+fn clipboard_candidates() -> Vec<(String, Vec<String>)> {
+    if cfg!(windows) {
+        vec![("clip".to_string(), Vec::new())]
+    } else if cfg!(target_os = "macos") {
+        vec![("pbcopy".to_string(), Vec::new())]
+    } else {
+        vec![
+            (
+                "xclip".to_string(),
+                vec!["-selection".to_string(), "clipboard".to_string()],
+            ),
+            ("wl-copy".to_string(), Vec::new()),
+            (
+                "xsel".to_string(),
+                vec!["--clipboard".to_string(), "--input".to_string()],
+            ),
+        ]
+    }
+}
+
+fn copy_to_clipboard(text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let mut last_error = "no clipboard program found".to_string();
+    for (program, args) in clipboard_candidates() {
+        let mut child = match Command::new(&program)
+            .args(&args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(err) => {
+                last_error = format!("failed to run {program}: {err}");
+                continue;
+            }
+        };
+        let written = match child.stdin.take() {
+            Some(mut stdin) => stdin.write_all(text.as_bytes()),
+            None => Ok(()),
+        };
+        match (written, child.wait()) {
+            (Ok(()), Ok(status)) if status.success() => return Ok(()),
+            _ => last_error = format!("{program} failed to copy"),
+        }
+    }
+    Err(last_error)
+}
+
+/// Terminal emulators to try for "open a terminal here", in order. The
+/// child runs with `dir` as its working directory.
+fn terminal_candidates(dir: &std::path::Path) -> Vec<(String, Vec<std::ffi::OsString>)> {
+    let target = dir.as_os_str().to_os_string();
+    let os = |parts: &[&str]| -> Vec<std::ffi::OsString> {
+        parts.iter().map(std::ffi::OsString::from).collect()
+    };
+    if cfg!(windows) {
+        let script = format!(
+            "Set-Location -LiteralPath '{}'",
+            dir.display().to_string().replace('\'', "''")
+        );
+        vec![
+            ("wt".to_string(), {
+                let mut args = os(&["-d"]);
+                args.push(target.clone());
+                args
+            }),
+            (
+                "powershell".to_string(),
+                {
+                    let mut args = os(&["-NoExit", "-Command"]);
+                    args.push(std::ffi::OsString::from(script));
+                    args
+                },
+            ),
+        ]
+    } else if cfg!(target_os = "macos") {
+        vec![(
+            "open".to_string(),
+            {
+                let mut args = os(&["-a", "Terminal"]);
+                args.push(target);
+                args
+            },
+        )]
+    } else {
+        let working = |flag: &str| {
+            vec![
+                std::ffi::OsString::from(flag),
+                target.clone(),
+            ]
+        };
+        vec![
+            ("gnome-terminal".to_string(), working("--working-directory")),
+            ("konsole".to_string(), working("--workdir")),
+            (
+                "xfce4-terminal".to_string(),
+                working("--working-directory"),
+            ),
+            ("alacritty".to_string(), working("--working-directory")),
+            ("kitty".to_string(), working("-d")),
+            ("xterm".to_string(), Vec::new()),
+        ]
+    }
+}
+
+fn open_terminal_here(dir: &std::path::Path) -> Result<(), String> {
+    if !dir.is_dir() {
+        return Err(format!("not a folder: {}", dir.display()));
+    }
+    for (program, args) in terminal_candidates(dir) {
+        let spawned = Command::new(&program)
+            .args(&args)
+            .current_dir(dir)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        if spawned.is_ok() {
+            return Ok(());
+        }
+    }
+    Err(
+        "no terminal emulator found (tried Windows Terminal/PowerShell, Terminal.app, or a Linux terminal)"
+            .to_string(),
+    )
 }
 
 // --- CLI mode (for AI agents and scripts) -----------------------------------
@@ -1767,6 +1921,42 @@ mod cli_tests {
         let missing = std::env::temp_dir()
             .join(format!("contexa-open-missing-{}.txt", std::process::id()));
         assert!(open_with_default_app(&missing).is_err());
+    }
+
+    #[test]
+    fn clipboard_and_terminal_candidates_match_platform() {
+        let first_program = clipboard_candidates()[0].0.clone();
+        if cfg!(windows) {
+            assert_eq!(first_program, "clip");
+        } else if cfg!(target_os = "macos") {
+            assert_eq!(first_program, "pbcopy");
+        } else {
+            assert_eq!(first_program, "xclip");
+        }
+
+        let dir = std::path::Path::new("some/project");
+        let candidates = terminal_candidates(dir);
+        assert!(!candidates.is_empty());
+        if cfg!(windows) {
+            assert_eq!(candidates[0].0, "wt");
+            assert!(candidates.iter().any(|(program, _)| program == "powershell"));
+        } else if cfg!(target_os = "macos") {
+            assert_eq!(candidates[0].0, "open");
+        } else {
+            assert_eq!(candidates[0].0, "gnome-terminal");
+        }
+        // Missing folder is reported instead of launching anything.
+        let missing = std::env::temp_dir()
+            .join(format!("contexa-no-folder-{}.x", std::process::id()));
+        assert!(open_terminal_here(&missing).is_err());
+    }
+
+    #[test]
+    #[cfg(any(windows, target_os = "macos"))]
+    fn copy_to_clipboard_roundtrip_on_desktop_platforms() {
+        // clip.exe / pbcopy ship with Windows/macOS; Linux is covered by
+        // the candidate-list test above (no guaranteed clipboard tool).
+        copy_to_clipboard("contexa-clipboard-test").expect("clipboard write works");
     }
 
     #[test]

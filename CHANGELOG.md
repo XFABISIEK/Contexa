@@ -3,7 +3,7 @@
 All notable changes to Contexa are documented here.
 Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.2.2] - 2026-12-14
 
 ### Added
 - macOS and Linux builds: CI runs on Windows/macOS/Linux; the Release
@@ -26,14 +26,20 @@ Versions follow [Semantic Versioning](https://semver.org).
   file; the detail header shows memory stats (lines · headings).
 - File-tree browser draws a root dot (`● project/`) and branch lines
   ending in dots (`├─● name`).
+- `c` copies the selected path (config, tree entry, project/skill folder,
+  recent file) to the clipboard; a footer notice confirms the copy.
+- `T` in Projects opens a terminal in the project folder (Windows
+  Terminal/PowerShell, Terminal.app, or common Linux terminals).
 
 ### Changed
 - UI polish: simpler sidebar config tiles (no bar glyphs, aligned file
   names), settings current-row marker visible without focus, welcome
   option lists vertically centred, accent-coloured dashboard card values,
   dimmer list selection in unfocused panes, help-overlay scroll clamped
-  to wrapped lines, singular/plural in the token Sources line, and
-  per-tool suffixes for duplicate model rows in Tokens.
+  to wrapped lines, singular/plural in the token Sources line,
+  per-tool suffixes for duplicate model rows in Tokens, version in the
+  sidebar title and footer, and the config pane title shows the scroll
+  mode (`[←→]` vs `[wrap]`).
 - The bundled `contexa-control` skill is now a compact v2 text
   (2.4 KB → 1.4 KB, fewer tokens every time an agent loads it); untouched
   v1 installs are upgraded automatically on startup.

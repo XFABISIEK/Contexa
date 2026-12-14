@@ -52,7 +52,7 @@ Requires Rust (edition 2021):
 ```powershell
 cargo build --release
 .\target\release\contexa.exe
-cargo test --release    # 84 unit/integration tests (+1 ignored screenshot generator)
+cargo test --release    # 88 unit/integration tests on Windows/macOS, 87 on Linux (+1 ignored screenshot generator)
 ```
 
 On first launch (no settings file yet) Contexa shows a **welcome screen**: interface language (English, Polski, Español, Deutsch, Français — English preselected) and colour theme (Midnight, Forest, Sunset, Mono, Tokyonight, Catppuccin, Dracula, Gruvbox, Nord, Solarized), each with colour swatches. The choice is saved to `%APPDATA%\contexa\settings.json` and can be changed anytime in the **Settings** tab.
@@ -140,6 +140,8 @@ Interface language, colour theme, reopening the welcome screen, **custom UI text
 | `Space` | toggle skill on/off |
 | `e` | edit selected file (config / project rules / skill / recent file) in `$VISUAL`/`$EDITOR` — quoted paths and `.cmd` shims supported, platform editor fallback when the configured one is missing; a notice explains when there is nothing editable here |
 | `o` | open the selected file/folder with the OS default app (tree entry, project folder, config, skill folder, recent file); also `contexa open <path>` in CLI mode |
+| `c` | copy the selected path to the clipboard (config, tree entry, project/skill folder, recent file) |
+| `T` | in Projects: open a terminal in the project folder (or the highlighted tree entry's folder) |
 | `m` | in Projects: create `.contexa/memory.md` (skeleton incl. design-system section) or open the existing memory file; in Tokens: month period |
 | in text prompts | `←`/`→`/`Home`/`End`/`Del` edit at the caret, `Ctrl+U` clears, `Ctrl+W` deletes a word, `Ctrl+C`/`Esc` cancels |
 | `d` / `b` | in the config pane: toggle snapshot diff / save snapshot as baseline |

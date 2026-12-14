@@ -146,7 +146,7 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
         .collect();
 
     let block = Block::default()
-        .title(" Contexa ")
+        .title(format!(" Contexa v{} ", env!("CARGO_PKG_VERSION")))
         .borders(Borders::ALL)
         .border_style(focus_border(app.focus == Focus::Menu, pal))
         .title_style(Style::default().add_modifier(Modifier::BOLD));
@@ -319,7 +319,12 @@ fn draw_config_pane(
             .scan
             .configs
             .get(index)
-            .map(|config| format!(" {} ", config.tool))
+            .map(|config| {
+                // Mode hint in the pane title: [←→] = horizontal scrolling,
+                // [wrap] = wrapped rendering (toggle with `w`).
+                let mode = if app.config_wrap { "[wrap]" } else { "[←→]" };
+                format!(" {} {} ", config.tool, mode)
+            })
             .unwrap_or_else(|| " Config ".to_string()),
         _ => " Config ".to_string(),
     };
@@ -1800,6 +1805,17 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
         spans.push(key("Left/Right"));
         spans.push(desc(&format!(" {}", s.footer_period)));
     }
+    // Version goes right after the focus badge (not at the end, where
+    // the hint list would clip it on wide-but-not-huge terminals).
+    if area.width >= 120 {
+        spans.insert(
+            1,
+            Span::styled(
+                format!("  v{}", env!("CARGO_PKG_VERSION")),
+                Style::default().fg(pal.dim),
+            ),
+        );
+    }
     let line = Line::from(spans);
     let bar = Paragraph::new(line).style(
         Style::default()
@@ -2015,6 +2031,21 @@ mod tests {
             "missing welcome row:\n{text}"
         );
         assert!(text.contains("Własne teksty"), "missing texts row:\n{text}");
+    }
+
+    #[test]
+    fn renders_version_in_footer_on_wide_terminal() {
+        let mut app = App::new();
+        app.lang = Lang::En;
+        let text = render_text_sized(&mut app, 140, 30);
+        assert!(
+            text.contains(&format!("v{}", env!("CARGO_PKG_VERSION"))),
+            "missing footer version:\n{text}"
+        );
+        assert!(
+            text.contains("Contexa v"),
+            "missing sidebar title version:\n{text}"
+        );
     }
 
     #[test]

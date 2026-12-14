@@ -598,6 +598,8 @@ pub struct Strings {
     pub notice_installed: &'static str,
     pub notice_created: &'static str,
     pub notice_memory_created: &'static str,
+    pub notice_copied: &'static str,
+    pub err_nothing_selected: &'static str,
     pub editor_prefix: &'static str,
     pub err_no_file_to_edit: &'static str,
     pub err_no_file_to_open: &'static str,
@@ -733,6 +735,8 @@ const STRINGS_EN: Strings = Strings {
     notice_installed: "Installed skill {}",
     notice_created: "Created skill {}",
     notice_memory_created: "Created memory file {}",
+    notice_copied: "Copied: {}",
+    err_nothing_selected: "Nothing selected here to copy or open",
     editor_prefix: "Editor",
     err_no_file_to_edit: "No file to edit here (select a config, skill, project file or recent file first)",
     err_no_file_to_open: "No file or folder to open here",
@@ -868,6 +872,8 @@ const STRINGS_PL: Strings = Strings {
     notice_installed: "Zainstalowano skill {}",
     notice_created: "Utworzono skill {}",
     notice_memory_created: "Utworzono plik pamięci {}",
+    notice_copied: "Skopiowano: {}",
+    err_nothing_selected: "Brak zaznaczenia do skopiowania lub otwarcia",
     editor_prefix: "Edytor",
     err_no_file_to_edit: "Brak pliku do edycji tutaj (najpierw zaznacz config, skill, plik projektu albo ostatnią zmianę)",
     err_no_file_to_open: "Brak pliku lub folderu do otwarcia tutaj",
@@ -1003,6 +1009,8 @@ const STRINGS_ES: Strings = Strings {
     notice_installed: "Habilidad instalada {}",
     notice_created: "Habilidad creada {}",
     notice_memory_created: "Archivo de memoria creado {}",
+    notice_copied: "Copiado: {}",
+    err_nothing_selected: "Nada seleccionado para copiar o abrir",
     editor_prefix: "Editor",
     err_no_file_to_edit: "Sin archivo para editar aquí (selecciona primero un config, skill, archivo de proyecto o reciente)",
     err_no_file_to_open: "Sin archivo ni carpeta para abrir aquí",
@@ -1139,6 +1147,8 @@ const STRINGS_DE: Strings = Strings {
     notice_installed: "Skill installiert: {}",
     notice_created: "Skill erstellt: {}",
     notice_memory_created: "Speicherdatei erstellt: {}",
+    notice_copied: "Kopiert: {}",
+    err_nothing_selected: "Nichts zum Kopieren oder Öffnen ausgewählt",
     editor_prefix: "Editor",
     err_no_file_to_edit: "Keine Datei zum Bearbeiten hier (erst eine Config, einen Skill, eine Projektdatei oder eine aktuelle Datei auswählen)",
     err_no_file_to_open: "Keine Datei oder Ordner zum Öffnen hier",
@@ -1274,6 +1284,8 @@ const STRINGS_FR: Strings = Strings {
     notice_installed: "Compétence installée : {}",
     notice_created: "Compétence créée : {}",
     notice_memory_created: "Fichier mémoire créé : {}",
+    notice_copied: "Copié : {}",
+    err_nothing_selected: "Rien à copier ou ouvrir ici",
     editor_prefix: "Éditeur",
     err_no_file_to_edit: "Aucun fichier à modifier ici (sélectionnez d’abord un config, une compétence, un fichier du projet ou un fichier récent)",
     err_no_file_to_open: "Aucun fichier ni dossier à ouvrir ici",
@@ -1325,6 +1337,10 @@ pub struct App {
     pending_edit: Option<PathBuf>,
     /// File/folder waiting to be launched with the OS default app (`o`).
     pending_open: Option<PathBuf>,
+    /// Path text waiting to be copied to the clipboard (`c`).
+    pending_copy: Option<String>,
+    /// Project folder waiting to open a terminal in it (`T`).
+    pending_terminal: Option<PathBuf>,
     /// Recently changed files, loaded lazily on first visit to Recent.
     pub recent_files: Option<Vec<RecentFile>>,
     pub recent_index: usize,
@@ -1403,6 +1419,8 @@ impl App {
             notice: None,
             pending_edit: None,
             pending_open: None,
+            pending_copy: None,
+            pending_terminal: None,
             show_help: false,
             help_scroll: 0,
             projects_state,
@@ -2484,41 +2502,37 @@ impl App {
         self.pending_edit.take()
     }
 
-    /// Queues the current file/folder to be launched with the OS default
-    /// application (`o` key): the selected config or recent file, the
-    /// highlighted tree entry, the project folder, or the skill folder.
-    pub fn request_open(&mut self) {
-        let target: Option<PathBuf> = match self.selected_item() {
-            MenuItem::Config(index) => self
-                .scan
-                .configs
-                .get(index)
-                .map(|config| config.path.clone())
-                .filter(|path| path.exists()),
+    /// The path the `o`/`c` actions apply to: selected config or recent
+    /// file, highlighted tree entry, project folder, or skill folder.
+    fn action_target(&self) -> Option<PathBuf> {
+        match self.selected_item() {
+            MenuItem::Config(index) => {
+                self.scan.configs.get(index).map(|config| config.path.clone())
+            }
             MenuItem::Projects => {
                 if self.tree_mode {
-                    self.tree_selected_path().filter(|path| path.exists())
+                    self.tree_selected_path()
                 } else {
                     self.scan
                         .projects
                         .get(self.project_index)
                         .map(|project| project.path.clone())
-                        .filter(|path| path.exists())
                 }
             }
             MenuItem::Skills => self
                 .scan
                 .skills
                 .get(self.skill_index)
-                .map(|skill| skill.path.clone())
-                .filter(|path| path.exists()),
-            MenuItem::Recent => self
-                .selected_recent()
-                .map(|file| file.path.clone())
-                .filter(|path| path.exists()),
+                .map(|skill| skill.path.clone()),
+            MenuItem::Recent => self.selected_recent().map(|file| file.path.clone()),
             _ => None,
-        };
-        match target {
+        }
+    }
+
+    /// Queues the current file/folder to be launched with the OS default
+    /// application (`o` key).
+    pub fn request_open(&mut self) {
+        match self.action_target().filter(|path| path.exists()) {
             Some(path) => self.pending_open = Some(path),
             None => {
                 self.notice = Some(self.lang.strings().err_no_file_to_open.to_string());
@@ -2528,6 +2542,53 @@ impl App {
 
     pub fn take_open_request(&mut self) -> Option<PathBuf> {
         self.pending_open.take()
+    }
+
+    /// Queues the current path text for the clipboard (`c` key).
+    pub fn request_copy_path(&mut self) {
+        match self.action_target() {
+            Some(path) => self.pending_copy = Some(path.display().to_string()),
+            None => {
+                self.notice = Some(self.lang.strings().err_nothing_selected.to_string());
+            }
+        }
+    }
+
+    pub fn take_copy_request(&mut self) -> Option<String> {
+        self.pending_copy.take()
+    }
+
+    /// Queues the current project folder (or the highlighted tree
+    /// entry's folder) to open a terminal in it (`T` key, Projects only).
+    pub fn request_terminal(&mut self) {
+        let target = if self.selected_item() == MenuItem::Projects {
+            if self.tree_mode {
+                self.tree_selected_path().and_then(|path| {
+                    if path.is_dir() {
+                        Some(path)
+                    } else {
+                        path.parent().map(|parent| parent.to_path_buf())
+                    }
+                })
+            } else {
+                self.scan
+                    .projects
+                    .get(self.project_index)
+                    .map(|project| project.path.clone())
+            }
+        } else {
+            None
+        };
+        match target.filter(|path| path.is_dir()) {
+            Some(path) => self.pending_terminal = Some(path),
+            None => {
+                self.notice = Some(self.lang.strings().err_nothing_selected.to_string());
+            }
+        }
+    }
+
+    pub fn take_terminal_request(&mut self) -> Option<PathBuf> {
+        self.pending_terminal.take()
     }
 
     pub fn set_notice(&mut self, notice: String) {
@@ -4886,6 +4947,54 @@ mod tests {
         app.tree_mode = false;
         app.request_edit();
         assert_eq!(app.take_edit_request(), Some(rules));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn request_copy_and_terminal_queue_paths() {
+        let base =
+            std::env::temp_dir().join(format!("contexa-copyterm-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let file = base.join("settings.json");
+        std::fs::write(&file, "{}").unwrap();
+
+        let mut app = App::new();
+        app.show_welcome = false;
+        app.scan.configs = vec![ConfigEntry {
+            tool: "Demo".to_string(),
+            path: file.clone(),
+            local: false,
+        }];
+        app.menu_items = vec![MenuItem::Config(0), MenuItem::Dashboard];
+        app.selected = 0;
+        app.request_copy_path();
+        assert_eq!(app.take_copy_request(), Some(file.display().to_string()));
+        // Terminal only applies to Projects.
+        app.request_terminal();
+        assert!(app.take_terminal_request().is_none());
+        assert!(app.notice.is_some());
+
+        app.menu_items = vec![MenuItem::Projects];
+        app.selected = 0;
+        app.scan.projects = vec![crate::scanner::ProjectEntry {
+            name: "demo".to_string(),
+            path: base.clone(),
+            markers: Vec::new(),
+            rules: None,
+            context: None,
+        }];
+        app.project_index = 0;
+        app.tree_mode = false;
+        app.request_terminal();
+        assert_eq!(app.take_terminal_request(), Some(base.clone()));
+
+        // Dashboard: nothing to copy.
+        app.menu_items = vec![MenuItem::Dashboard];
+        app.selected = 0;
+        app.request_copy_path();
+        assert!(app.take_copy_request().is_none());
+        assert!(app.notice.is_some());
 
         let _ = std::fs::remove_dir_all(&base);
     }
