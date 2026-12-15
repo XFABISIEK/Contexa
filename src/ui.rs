@@ -46,6 +46,24 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
 }
 
+/// Truncates `text` to at most `max_chars` characters (by char count),
+/// ending with an ellipsis when anything was cut. Keeps fixed-width
+/// columns aligned when a label would overflow into the next column.
+fn truncate_end(text: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return String::new();
+    }
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    if max_chars == 1 {
+        return "…".to_string();
+    }
+    let mut out: String = text.chars().take(max_chars - 1).collect();
+    out.push('…');
+    out
+}
+
 fn focus_border(focused: bool, pal: ThemePalette) -> Style {
     if focused {
         Style::default().fg(pal.border_focused)
@@ -135,7 +153,13 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                             Span::raw(format!("  {}", config.tool)),
                         ]),
                         Line::from(Span::styled(
-                            format!("      {file_name}{scope}"),
+                            format!(
+                                "      {}",
+                                truncate_end(
+                                    &format!("{file_name}{scope}"),
+                                    (area.width.saturating_sub(11)).max(8) as usize,
+                                )
+                            ),
                             Style::default().fg(Color::DarkGray),
                         )),
                     ])
@@ -847,10 +871,14 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         dim,
     )));
 
-    // Bar length budget: whatever width remains after the fixed columns.
+    // Bar length budget: whatever width remains after the fixed columns,
+    // up to a wide-but-readable cap (uses the pane width on big terminals
+    // instead of leaving the right half empty). The filled segment uses
+    // ▬ rather than █: full-block cells merge adjacent rows into one
+    // slab in real terminals, ▬ leaves a gap between rows.
     let bar_max = (area.width.saturating_sub(2) as usize)
         .saturating_sub(18 + 8 + 8 + 9 + 9 + 9 + 2)
-        .min(16);
+        .min(48);
     for row in &rows {
         let total = row.totals.total();
         let disp_total = disp(total);
@@ -876,7 +904,7 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
                 Style::default().add_modifier(Modifier::BOLD),
             ),
             Span::raw("  "),
-            Span::styled("█".repeat(bar_len), Style::default().fg(pal.accent_tokens)),
+            Span::styled("▬".repeat(bar_len), Style::default().fg(pal.accent_tokens)),
             Span::styled(
                 "─".repeat(bar_max.saturating_sub(bar_len)),
                 Style::default().fg(pal.dim),
@@ -897,6 +925,9 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         )));
     } else {
         let model_max = model_rows.iter().map(|row| row.totals.total()).max().unwrap_or(0);
+        let model_bar_max = ((area.width.saturating_sub(2) as usize)
+            .saturating_sub(40 + 8 + 8 + 9 + 9 + 2))
+        .clamp(10, 48);
         // The same model can appear once per tool (e.g. a Gemini model via
         // Antigravity IDE and CLI); disambiguate those rows with a short
         // tool suffix so identical labels don't look like a rendering bug.
@@ -915,14 +946,15 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
             let total = row.totals.total();
             let disp_total = disp(total);
             let mut bar_len = if model_max > 0 && disp_total > 0 {
-                ((disp_total as f64 / model_max as f64).sqrt() * 16.0).round() as usize
+                ((disp_total as f64 / model_max as f64).sqrt() * model_bar_max as f64).round()
+                    as usize
             } else {
                 0
             };
             if disp_total > 0 && bar_len == 0 {
                 bar_len = 1;
             }
-            let bar_len = bar_len.min(16);
+            let bar_len = bar_len.min(model_bar_max);
             let label = if duplicate_labels.contains(row.model.as_str()) {
                 let suffix = match row.tool.as_str() {
                     "Antigravity IDE" => "IDE",
@@ -935,7 +967,7 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
             };
             lines.push(Line::from(vec![
                 Span::styled(
-                    format!("{:<40}", label),
+                    format!("{:<40}", truncate_end(&label, 40)),
                     Style::default().fg(Color::White),
                 ),
                 Span::styled(format!("{:>8}", format_count_short(disp(row.totals.input))), dim),
@@ -952,9 +984,9 @@ fn draw_tokens(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
                     Style::default().add_modifier(Modifier::BOLD),
                 ),
                 Span::raw("  "),
-                Span::styled("█".repeat(bar_len), Style::default().fg(pal.accent_tokens)),
+                Span::styled("▬".repeat(bar_len), Style::default().fg(pal.accent_tokens)),
                 Span::styled(
-                    "─".repeat(16usize.saturating_sub(bar_len)),
+                    "─".repeat(model_bar_max.saturating_sub(bar_len)),
                     Style::default().fg(pal.dim),
                 ),
             ]));
@@ -1971,7 +2003,7 @@ mod tests {
         assert!(text.contains("1.2K"), "missing compact input:\n{text}");
         assert!(text.contains("10,701"), "missing total:\n{text}");
         assert!(text.contains("OpenCode"), "missing source:\n{text}");
-        assert!(text.contains("█"), "missing bar:\n{text}");
+        assert!(text.contains("▬"), "missing bar:\n{text}");
     }
 
     #[test]
@@ -2084,6 +2116,73 @@ mod tests {
         assert!(
             text.contains("opencode.json"),
             "missing file name:\n{text}"
+        );
+    }
+
+    #[test]
+    fn truncate_end_keeps_columns_aligned() {
+        assert_eq!(truncate_end("short", 40), "short");
+        assert_eq!(truncate_end("1234567890", 10), "1234567890");
+        assert_eq!(truncate_end("12345678901", 10), "123456789…");
+        assert_eq!(truncate_end("abc", 1), "…");
+        assert_eq!(truncate_end("abc", 0), "");
+        // Unicode-safe: counts chars, not bytes.
+        assert_eq!(truncate_end("zażółć-gęślą-jaźń", 5), "zażó…");
+    }
+
+    #[test]
+    fn renders_tokens_pane_truncates_long_model_labels() {
+        let mut app = App::new();
+        app.lang = Lang::En;
+        let mut report = TokenUsageReport::default();
+        report.days.insert(
+            "2026-12-13".to_string(),
+            TokenTotals {
+                input: 1234,
+                output: 567,
+                cache_read: 8900,
+                cache_write: 0,
+            },
+        );
+        report.entries = 1;
+        let long_model = "deepseek-v4.1-flash-1214-uncensored-very-long-name";
+        report.model_days.insert(
+            format!("deepseek/{long_model}"),
+            std::collections::BTreeMap::from([(
+                "2026-12-13".to_string(),
+                TokenTotals {
+                    input: 900,
+                    output: 100,
+                    ..Default::default()
+                },
+            )]),
+        );
+        report.model_info.insert(
+            format!("deepseek/{long_model}"),
+            crate::scanner::ModelInfo {
+                model: long_model.to_string(),
+                provider: "deepseek".to_string(),
+                company: "DeepSeek".to_string(),
+                tool: "OpenCode".to_string(),
+            },
+        );
+        app.token_usage = Some(report);
+        app.menu_items = vec![MenuItem::Tokens];
+        app.selected = 0;
+        app.token_period = TokenPeriod::Day;
+
+        let text = render_text_sized(&mut app, 140, 40);
+        assert!(
+            !text.contains(long_model),
+            "long model label must be truncated:\n{text}"
+        );
+        assert!(
+            text.contains("deepseek-v4.1-flash-1214-unc…"),
+            "truncated label with ellipsis expected:\n{text}"
+        );
+        assert!(
+            text.contains('▬'),
+            "bars must use the gapped segment glyph:\n{text}"
         );
     }
 
