@@ -3,6 +3,22 @@
 All notable changes to Contexa are documented here.
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.2.3] - 2026-12-15
+
+### Fixed
+- Tokens pane could not scroll at all (its scroll clamp was computed
+  from the empty body text, always 0) — arrows, PgUp/PgDn and Home/End
+  now scroll it, clamped to the generated line count.
+- Tokens pane layout: long model names truncated with an ellipsis
+  instead of pushing numbers/bars out of alignment; bars use a gapped
+  segment glyph (adjacent rows no longer merge into a solid slab in
+  real terminals) and scale to the pane width; sidebar config file
+  names truncate inside the border instead of clipping through it.
+
+### Added
+- GitHub community standards: CODE_OF_CONDUCT, CONTRIBUTING, LICENSE,
+  SECURITY, ACCESSIBILITY, issue/PR templates (health 100%).
+
 ## [0.2.2] - 2026-12-14
 
 ### Added
