@@ -73,11 +73,11 @@ Requires Rust (edition 2021):
 
 ```powershell
 cargo build --release
-.\target\release\contexa.exe
-cargo test --release    # 88 unit/integration tests on Windows/macOS, 87 on Linux (+1 ignored screenshot generator)
+.\target\release\contexa.exe        # macOS/Linux: ./target/release/contexa
+cargo test --release    # 91 unit/integration tests on Windows/macOS, 90 on Linux (+1 ignored screenshot generator)
 ```
 
-On first launch (no settings file yet) Contexa shows a **welcome screen**: interface language (English, Polski, Español, Deutsch, Français — English preselected) and colour theme (Midnight, Forest, Sunset, Mono, Tokyonight, Catppuccin, Dracula, Gruvbox, Nord, Solarized), each with colour swatches. The choice is saved to `%APPDATA%\contexa\settings.json` and can be changed anytime in the **Settings** tab.
+On first launch (no settings file yet) Contexa shows a **welcome screen**: interface language (English, Polski, Español, Deutsch, Français — English preselected) and colour theme (Midnight, Forest, Sunset, Mono, Tokyonight, Catppuccin, Dracula, Gruvbox, Nord, Solarized), each with colour swatches. The choice is saved to `<config_dir>/contexa/settings.json` (`%APPDATA%\contexa\settings.json` on Windows) and can be changed anytime in the **Settings** tab.
 
 ## Features
 
@@ -112,7 +112,7 @@ Detected automatically: the current directory plus `~/Projects`, `~/Desktop`, `~
 - a **coloured file tree** (depth ≤ 3, build artefacts and `.git` skipped; directories highlighted) — press **`t`** to browse it interactively (↑↓ move, `←`/`→` collapse/expand or jump to parent/child, `Enter`/`Space` toggle, `e` edits the selected file),
 - previews of **rules** (`rules.md`/`AGENTS.md`/`CLAUDE.md`) and **context memory** (`memory.md`, `.contexa/memory.md`) — the detail header shows memory stats (lines · headings); press **`m`** to create `.contexa/memory.md` when a project has none (skeleton with overview, conventions, a **design-system** section — colours, typography, spacing, components — decisions and TODO) or to open the existing memory file in your editor.
 
-**`a`** adds a directory manually, **`x`** removes the selected project; the on-disk registry (`%APPDATA%\contexa\projects.json`) keeps removed scanned projects hidden across rescans. **`e`** opens the project's rules/memory/entry file in your editor.
+**`a`** adds a directory manually, **`x`** removes the selected project; the on-disk registry (`<config_dir>/contexa/projects.json`) keeps removed scanned projects hidden across rescans. **`e`** opens the project's rules/memory/entry file in your editor.
 
 ### Skills (`Skills`)
 
@@ -148,7 +148,7 @@ Files modified in the last 30 days across all detected projects (bounded walk, a
 
 ### Settings (`Settings`)
 
-Interface language, colour theme, reopening the welcome screen, **custom UI texts** (per-language override file `<config_dir>/contexa/texts/<lang>.json` editable via this row — e.g. `menu_dashboard`, `welcome_title`, `footer_quit`; missing keys fall back to built-ins, changes apply immediately) and the **auto-update** toggle. Everything persists in `%APPDATA%\contexa\settings.json`.
+Interface language, colour theme, reopening the welcome screen, **custom UI texts** (per-language override file `<config_dir>/contexa/texts/<lang>.json` editable via this row — e.g. `menu_dashboard`, `welcome_title`, `footer_quit`; missing keys fall back to built-ins, changes apply immediately) and the **auto-update** toggle. Everything persists in `<config_dir>/contexa/settings.json` (`%APPDATA%\contexa\settings.json` on Windows).
 
 ## Controls
 

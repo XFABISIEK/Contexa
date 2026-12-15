@@ -1601,7 +1601,19 @@ impl App {
     }
 
     /// Highest useful body scroll (last line of the Dashboard/config body).
+    /// The Tokens pane renders generated lines instead of `body` (which is
+    /// empty there), so its count is estimated from the token rows:
+    /// 3 header + 11 heatmap + 1 column header + day/week/month rows +
+    /// blank + by-model title + up to 12 model rows + blank + keys line.
     fn max_body_scroll(&self) -> u16 {
+        if self.selected_item() == MenuItem::Tokens {
+            let rows = self.token_rows().len();
+            let models = match self.token_model_rows().len() {
+                0 => 1,
+                count => count.min(12),
+            };
+            return u16::try_from(19 + rows + models).unwrap_or(u16::MAX);
+        }
         line_count(&self.body)
     }
 
@@ -4723,6 +4735,48 @@ mod tests {
         assert_eq!(app.settings_index, 4);
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn tokens_pane_scrolls_with_arrows_and_pages() {
+        // Regression: the Tokens body text is empty, so the scroll clamp
+        // used to be 0 and the pane could not scroll at all.
+        let mut app = App::new();
+        app.show_welcome = false;
+        let mut days: BTreeMap<String, TokenTotals> = BTreeMap::new();
+        for day in ["2026-12-11", "2026-12-12", "2026-12-13"] {
+            days.insert(
+                day.to_string(),
+                TokenTotals {
+                    input: 10,
+                    ..Default::default()
+                },
+            );
+        }
+        app.token_usage = Some(TokenUsageReport {
+            days,
+            ..Default::default()
+        });
+        app.menu_items = vec![MenuItem::Tokens];
+        app.selected = 0;
+        app.focus = Focus::Content;
+        app.refresh_content();
+        assert_eq!(app.max_body_scroll(), 19 + 3 + 1);
+
+        for _ in 0..5 {
+            app.nav_down();
+        }
+        assert_eq!(app.scroll, 5);
+        app.page_move(5);
+        assert_eq!(app.scroll, 10);
+        app.go_bottom();
+        assert_eq!(app.scroll, 23);
+        for _ in 0..100 {
+            app.nav_down();
+        }
+        assert_eq!(app.scroll, 23, "clamped at the estimated last line");
+        app.go_top();
+        assert_eq!(app.scroll, 0);
     }
 
     #[test]
