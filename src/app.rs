@@ -118,18 +118,6 @@ pub struct TokenModelRow {
     pub totals: TokenTotals,
 }
 
-/// Aggregated numbers shown as cards at the top of the Dashboard.
-#[derive(Debug, Clone, Default)]
-pub struct DashboardStats {
-    pub configs: usize,
-    pub configs_local: usize,
-    pub projects: usize,
-    pub projects_rules: usize,
-    pub skills: usize,
-    pub skills_enabled: usize,
-    pub tokens_total: TokenTotals,
-}
-
 /// One row of the interactive project file-tree browser.
 #[derive(Debug, Clone)]
 pub struct VisibleTreeEntry {
@@ -230,6 +218,9 @@ pub enum Theme {
     Gruvbox,
     Nord,
     Solarized,
+    RosePine,
+    Kanagawa,
+    Everforest,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -249,7 +240,7 @@ pub struct ThemePalette {
 }
 
 impl Theme {
-    pub const ALL: [Theme; 10] = [
+    pub const ALL: [Theme; 13] = [
         Theme::Midnight,
         Theme::Forest,
         Theme::Sunset,
@@ -260,6 +251,9 @@ impl Theme {
         Theme::Gruvbox,
         Theme::Nord,
         Theme::Solarized,
+        Theme::RosePine,
+        Theme::Kanagawa,
+        Theme::Everforest,
     ];
 
     pub fn index(self) -> usize {
@@ -287,6 +281,9 @@ impl Theme {
             Theme::Gruvbox => "gruvbox",
             Theme::Nord => "nord",
             Theme::Solarized => "solarized",
+            Theme::RosePine => "rosepine",
+            Theme::Kanagawa => "kanagawa",
+            Theme::Everforest => "everforest",
         }
     }
 
@@ -301,6 +298,9 @@ impl Theme {
             "gruvbox" => Theme::Gruvbox,
             "nord" => Theme::Nord,
             "solarized" => Theme::Solarized,
+            "rosepine" => Theme::RosePine,
+            "kanagawa" => Theme::Kanagawa,
+            "everforest" => Theme::Everforest,
             _ => Theme::Midnight,
         }
     }
@@ -319,6 +319,9 @@ impl Theme {
             Theme::Gruvbox => "Gruvbox",
             Theme::Nord => "Nord",
             Theme::Solarized => "Solarized",
+            Theme::RosePine => "Rosé Pine",
+            Theme::Kanagawa => "Kanagawa",
+            Theme::Everforest => "Everforest",
         }
     }
 
@@ -465,6 +468,48 @@ impl Theme {
                 accent_tokens: Color::Rgb(181, 137, 0),
                 accent_settings: Color::Rgb(211, 54, 130),
             },
+            Theme::RosePine => ThemePalette {
+                panel: Color::Rgb(25, 23, 36),
+                card: Color::Rgb(31, 29, 46),
+                footer: Color::Rgb(22, 20, 33),
+                border_focused: Color::Rgb(235, 111, 146),
+                border_unfocused: Color::Rgb(64, 61, 82),
+                selection: Color::Rgb(42, 40, 62),
+                dim: Color::Rgb(144, 140, 170),
+                accent_dashboard: Color::Rgb(235, 111, 146),
+                accent_projects: Color::Rgb(156, 207, 216),
+                accent_skills: Color::Rgb(196, 167, 231),
+                accent_tokens: Color::Rgb(246, 193, 119),
+                accent_settings: Color::Rgb(235, 188, 186),
+            },
+            Theme::Kanagawa => ThemePalette {
+                panel: Color::Rgb(31, 31, 40),
+                card: Color::Rgb(39, 39, 50),
+                footer: Color::Rgb(27, 27, 36),
+                border_focused: Color::Rgb(223, 118, 135),
+                border_unfocused: Color::Rgb(84, 84, 106),
+                selection: Color::Rgb(45, 45, 64),
+                dim: Color::Rgb(152, 151, 168),
+                accent_dashboard: Color::Rgb(118, 171, 226),
+                accent_projects: Color::Rgb(135, 175, 155),
+                accent_settings: Color::Rgb(227, 176, 140),
+                accent_tokens: Color::Rgb(224, 165, 109),
+                accent_skills: Color::Rgb(181, 206, 168),
+            },
+            Theme::Everforest => ThemePalette {
+                panel: Color::Rgb(35, 42, 46),
+                card: Color::Rgb(43, 51, 55),
+                footer: Color::Rgb(32, 38, 42),
+                border_focused: Color::Rgb(165, 191, 152),
+                border_unfocused: Color::Rgb(93, 105, 100),
+                selection: Color::Rgb(51, 64, 56),
+                dim: Color::Rgb(159, 175, 165),
+                accent_dashboard: Color::Rgb(165, 191, 152),
+                accent_projects: Color::Rgb(125, 207, 199),
+                accent_skills: Color::Rgb(219, 188, 120),
+                accent_tokens: Color::Rgb(240, 166, 131),
+                accent_settings: Color::Rgb(211, 135, 112),
+            },
         }
     }
 }
@@ -502,8 +547,6 @@ pub struct Strings {
     pub footer_navigate: &'static str,
     pub footer_pane: &'static str,
     pub footer_scroll: &'static str,
-    pub footer_topbottom: &'static str,
-    pub footer_onoff: &'static str,
     pub footer_period: &'static str,
     pub footer_help: &'static str,
     pub footer_confirm_cancel: &'static str,
@@ -572,7 +615,6 @@ pub struct Strings {
     pub tokens_by_model: &'static str,
     pub tokens_no_model: &'static str,
     pub tokens_keys: &'static str,
-    pub tokens_card_sub: &'static str,
     pub weekday_labels: [&'static str; 7],
     pub month_abbr: [&'static str; 12],
     pub settings_welcome: &'static str,
@@ -639,8 +681,6 @@ const STRINGS_EN: Strings = Strings {
     footer_navigate: "navigate",
     footer_pane: "pane",
     footer_scroll: "scroll",
-    footer_topbottom: "top/bottom",
-    footer_onoff: "on/off (Skills)",
     footer_period: "period",
     footer_help: "help",
     footer_confirm_cancel: "(Enter confirm · Esc cancel)",
@@ -709,7 +749,6 @@ const STRINGS_EN: Strings = Strings {
     tokens_by_model: "By model / company (current period):",
     tokens_no_model: "No per-model data in local logs for this period.",
     tokens_keys: "Keys: d/w/m or Left/Right — day/week/month · PgUp/PgDn scroll · dates in UTC",
-    tokens_card_sub: "tokens · 30 days",
     weekday_labels: ["Mon   ", "Tue   ", "Wed   ", "Thu   ", "Fri   ", "Sat   ", "Sun   "],
     month_abbr: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
     settings_welcome: "Show welcome screen again",
@@ -776,8 +815,6 @@ const STRINGS_PL: Strings = Strings {
     footer_navigate: "nawigacja",
     footer_pane: "panel",
     footer_scroll: "przewijanie",
-    footer_topbottom: "góra/dół",
-    footer_onoff: "wł./wył. (Skills)",
     footer_period: "okres",
     footer_help: "pomoc",
     footer_confirm_cancel: "(Enter zatwierdź · Esc anuluj)",
@@ -846,7 +883,6 @@ const STRINGS_PL: Strings = Strings {
     tokens_by_model: "Wg modelu / firmy (bieżący okres):",
     tokens_no_model: "Brak danych per model w lokalnych logach dla tego okresu.",
     tokens_keys: "Klawisze: d/w/m lub ←/→ — dzień/tydzień/miesiąc · PgUp/PgDn przewijanie · daty w UTC",
-    tokens_card_sub: "tokenów · 30 dni",
     weekday_labels: ["pon.  ", "wt.   ", "śr.   ", "czw.  ", "pt.   ", "sob.  ", "niedz "],
     month_abbr: ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"],
     settings_welcome: "Pokaż ekran powitalny ponownie",
@@ -913,8 +949,6 @@ const STRINGS_ES: Strings = Strings {
     footer_navigate: "navegar",
     footer_pane: "panel",
     footer_scroll: "desplazar",
-    footer_topbottom: "arriba/abajo",
-    footer_onoff: "act./des. (Skills)",
     footer_period: "periodo",
     footer_help: "ayuda",
     footer_confirm_cancel: "(Enter confirmar · Esc cancelar)",
@@ -983,7 +1017,6 @@ const STRINGS_ES: Strings = Strings {
     tokens_by_model: "Por modelo / empresa (periodo actual):",
     tokens_no_model: "Sin datos por modelo en los registros locales para este periodo.",
     tokens_keys: "Teclas: d/w/m o ←/→ — día/semana/mes · PgUp/PgDn desplazar · fechas en UTC",
-    tokens_card_sub: "tokens · 30 días",
     weekday_labels: ["lun   ", "mar   ", "mié   ", "jue   ", "vie   ", "sáb   ", "dom   "],
     month_abbr: ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"],
     settings_welcome: "Mostrar pantalla de bienvenida otra vez",
@@ -1050,8 +1083,6 @@ const STRINGS_DE: Strings = Strings {
     footer_navigate: "navigieren",
     footer_pane: "Panel",
     footer_scroll: "scrollen",
-    footer_topbottom: "oben/unten",
-    footer_onoff: "an/aus (Skills)",
     footer_period: "Zeitraum",
     footer_help: "Hilfe",
     footer_confirm_cancel: "(Enter bestätigen · Esc abbrechen)",
@@ -1120,7 +1151,6 @@ const STRINGS_DE: Strings = Strings {
     tokens_by_model: "Nach Modell / Firma (aktueller Zeitraum):",
     tokens_no_model: "Keine Modelldaten in lokalen Logs für diesen Zeitraum.",
     tokens_keys: "Tasten: d/w/m oder ←/→ — Tag/Woche/Monat · PgUp/PgDn scrollen · Daten in UTC",
-    tokens_card_sub: "Tokens · 30 Tage",
     weekday_labels: ["Mo    ", "Di    ", "Mi    ", "Do    ", "Fr    ", "Sa    ", "So    "],
     month_abbr: ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"],
     settings_welcome: "Willkommensbildschirm erneut zeigen",
@@ -1188,8 +1218,6 @@ const STRINGS_FR: Strings = Strings {
     footer_navigate: "naviguer",
     footer_pane: "panneau",
     footer_scroll: "défiler",
-    footer_topbottom: "haut/bas",
-    footer_onoff: "act./désact. (Skills)",
     footer_period: "période",
     footer_help: "aide",
     footer_confirm_cancel: "(Entrée confirmer · Échap annuler)",
@@ -1258,7 +1286,6 @@ const STRINGS_FR: Strings = Strings {
     tokens_by_model: "Par modèle / entreprise (période actuelle) :",
     tokens_no_model: "Pas de données par modèle dans les journaux locaux pour cette période.",
     tokens_keys: "Touches : d/w/m ou ←/→ — jour/semaine/mois · PgUp/PgDn défiler · dates en UTC",
-    tokens_card_sub: "tokens · 30 jours",
     weekday_labels: ["lun.  ", "mar.  ", "mer.  ", "jeu.  ", "ven.  ", "sam.  ", "dim.  "],
     month_abbr: ["jan", "fév", "mar", "avr", "mai", "jun", "jui", "aoû", "sep", "oct", "nov", "déc"],
     settings_welcome: "Réafficher l’écran de bienvenue",
@@ -1323,6 +1350,8 @@ pub struct App {
     project_trees: HashMap<PathBuf, Vec<TreeEntry>>,
     /// Token usage, loaded lazily on first visit to the Tokens pane.
     pub token_usage: Option<TokenUsageReport>,
+    /// Background token-loading thread receiver (see `ensure_token_usage`).
+    token_rx: Option<std::sync::mpsc::Receiver<TokenUsageReport>>,
     pub token_period: TokenPeriod,
     /// Active text prompt, if any (see `InputKind`).
     pub input_kind: Option<InputKind>,
@@ -1411,6 +1440,7 @@ impl App {
             project_summaries: HashMap::new(),
             project_trees: HashMap::new(),
             token_usage: None,
+            token_rx: None,
             token_period: TokenPeriod::Day,
             input_kind: None,
             input_buffer: String::new(),
@@ -1942,16 +1972,69 @@ impl App {
         self.refresh_content();
     }
 
-    /// Loads local token usage on first use (keeps startup fast).
+    fn token_project_roots(&self) -> Vec<PathBuf> {
+        self.scan
+            .projects
+            .iter()
+            .map(|project| project.path.clone())
+            .collect()
+    }
+
+    /// Starts loading local token usage **in the background** on first use
+    /// (keeps startup fast — the OpenCode DB scan can take seconds);
+    /// `poll_tokens` installs the result when the thread finishes.
     pub fn ensure_token_usage(&mut self) {
-        if self.token_usage.is_none() {
-            let roots: Vec<PathBuf> = self
-                .scan
-                .projects
-                .iter()
-                .map(|project| project.path.clone())
-                .collect();
-            self.token_usage = Some(load_token_usage(&self.home, &roots));
+        if self.token_usage.is_some() || self.token_rx.is_some() {
+            return;
+        }
+        let roots = self.token_project_roots();
+        let home = self.home.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(load_token_usage(&home, &roots));
+        });
+        self.token_rx = Some(rx);
+    }
+
+    /// Loads token usage synchronously (CLI one-shot commands cannot wait
+    /// for the next keypress to poll the background thread).
+    pub fn ensure_token_usage_blocking(&mut self) {
+        if self.token_usage.is_some() {
+            return;
+        }
+        if let Some(rx) = self.token_rx.take() {
+            if let Ok(report) = rx.recv() {
+                self.token_usage = Some(report);
+                return;
+            }
+        }
+        let roots = self.token_project_roots();
+        self.token_usage = Some(load_token_usage(&self.home, &roots));
+    }
+
+    /// True while the background token load is still running (the event
+    /// loop ticks instead of blocking in `read()` so the result is picked
+    /// up without waiting for a keypress).
+    pub fn token_loading(&self) -> bool {
+        self.token_rx.is_some()
+    }
+
+    /// Drains the background token load without blocking; called once per
+    /// event-loop iteration alongside `poll_update`.
+    pub fn poll_tokens(&mut self) {
+        let Some(rx) = &self.token_rx else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(report) => {
+                self.token_rx = None;
+                self.token_usage = Some(report);
+                self.refresh_content();
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.token_rx = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 
@@ -2659,32 +2742,6 @@ impl App {
         out
     }
 
-    pub fn dashboard_stats(&self) -> DashboardStats {
-        let tokens_total = self
-            .token_usage
-            .as_ref()
-            .map(|report| {
-                let cutoff = format_day(today_days() - 29);
-                let mut totals = TokenTotals::default();
-                for (day, day_totals) in &report.days {
-                    if day.as_str() >= cutoff.as_str() {
-                        totals.add(*day_totals);
-                    }
-                }
-                totals
-            })
-            .unwrap_or_default();
-        DashboardStats {
-            configs: self.scan.configs.len(),
-            configs_local: self.scan.configs.iter().filter(|c| c.local).count(),
-            projects: self.scan.projects.len(),
-            projects_rules: self.scan.projects.iter().filter(|p| p.rules.is_some()).count(),
-            skills: self.scan.skills.len(),
-            skills_enabled: self.scan.skills.iter().filter(|s| s.enabled).count(),
-            tokens_total,
-        }
-    }
-
     /// GitHub-style contribution graph data: `weeks` columns (oldest first)
     /// of 7 daily totals (Mon..Sun), plus the Monday (epoch days) of the
     /// first column. Always the last 26 weeks including the current one.
@@ -3332,6 +3389,13 @@ impl App {
         let Some(all) = self.tree_all.get(&project.path) else {
             return Vec::new();
         };
+        // Parent paths present in the entry list, built once (this runs
+        // on every tree keypress/redraw; the previous per-entry scan
+        // over all entries was O(n²)).
+        let parent_paths: HashSet<&Path> = all
+            .iter()
+            .filter_map(|entry| entry.path.parent())
+            .collect();
         let mut visible = Vec::new();
         let mut skip_below: Option<usize> = None;
         for entry in all {
@@ -3341,11 +3405,9 @@ impl App {
                 }
                 skip_below = None;
             }
-            let has_children = entry.is_dir
-                && all.iter().any(|other| {
-                    other.depth == entry.depth + 1
-                        && other.path.parent() == Some(entry.path.as_path())
-                });
+            // A directory has visible children when some entry sits
+            // directly below it (its path is another entry's parent).
+            let has_children = entry.is_dir && parent_paths.contains(entry.path.as_path());
             let collapsed = self.tree_collapsed.contains(&entry.path);
             if entry.is_dir && has_children && collapsed {
                 skip_below = Some(entry.depth);
@@ -4408,8 +4470,14 @@ mod tests {
         assert_eq!(Lang::En.cycle(-1), Lang::Fr);
         assert_eq!(Theme::from_code(Theme::Sunset.code()), Theme::Sunset);
         assert_eq!(Theme::Mono.cycle(1), Theme::Tokyonight);
-        assert_eq!(Theme::Solarized.cycle(1), Theme::Midnight);
-        assert_eq!(Theme::Midnight.cycle(-1), Theme::Solarized);
+        assert_eq!(Theme::Solarized.cycle(1), Theme::RosePine);
+        assert_eq!(Theme::RosePine.cycle(1), Theme::Kanagawa);
+        assert_eq!(Theme::Kanagawa.cycle(1), Theme::Everforest);
+        assert_eq!(Theme::Everforest.cycle(1), Theme::Midnight);
+        assert_eq!(Theme::Midnight.cycle(-1), Theme::Everforest);
+        assert_eq!(Theme::from_code("rosepine"), Theme::RosePine);
+        assert_eq!(Theme::from_code("kanagawa"), Theme::Kanagawa);
+        assert_eq!(Theme::from_code("everforest"), Theme::Everforest);
         for lang in Lang::ALL {
             let s = lang.strings();
             assert!(!s.menu_settings.is_empty());
@@ -4735,6 +4803,36 @@ mod tests {
         assert_eq!(app.settings_index, 4);
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn token_usage_loads_in_background() {
+        let mut app = App::new();
+        app.show_welcome = false;
+        app.home = std::env::temp_dir().join(format!("contexa-bgtokens-{}", std::process::id()));
+        std::fs::create_dir_all(&app.home).unwrap();
+        app.scan.projects = Vec::new();
+        app.token_usage = None;
+        app.token_rx = None;
+
+        app.ensure_token_usage();
+        assert!(app.token_rx.is_some(), "background load started");
+        assert!(
+            app.token_usage.is_none(),
+            "ensure must not block on the scan"
+        );
+        // Second call is a no-op while loading.
+        app.ensure_token_usage();
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while app.token_usage.is_none() && std::time::Instant::now() < deadline {
+            app.poll_tokens();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(app.token_usage.is_some(), "background load delivered");
+        assert!(app.token_rx.is_none());
+
+        let _ = std::fs::remove_dir_all(&app.home);
     }
 
     #[test]

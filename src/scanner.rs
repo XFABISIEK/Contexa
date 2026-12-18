@@ -31,8 +31,8 @@ impl ConfigEntry {
 #[derive(Debug, Clone)]
 pub struct Brand {
     pub monogram: String,
+    /// Brand colour, used as the monogram's text colour in the sidebar.
     pub bg: (u8, u8, u8),
-    pub fg: (u8, u8, u8),
 }
 
 fn tool_initials(tool: &str) -> String {
@@ -119,30 +119,28 @@ pub fn provider_icon_for(
 }
 
 pub fn brand_for_tool(tool: &str) -> Brand {
-    let (monogram, bg, fg) =
+    let (monogram, bg) =
         if tool.starts_with("Claude") {
-            ("Cl", (217, 119, 87), (255, 255, 255)) // Anthropic / Claude coral
+            ("Cl", (217, 119, 87)) // Anthropic / Claude coral
         } else if tool.contains("Antigravity") {
-            ("An", (66, 133, 244), (255, 255, 255)) // Google blue
+            ("An", (66, 133, 244)) // Google blue
         } else if tool.contains("Gemini") {
-            ("Ge", (66, 133, 244), (255, 255, 255)) // Google blue
+            ("Ge", (66, 133, 244)) // Google blue
         } else if tool.starts_with("Codex") {
-            ("Cx", (245, 245, 245), (17, 17, 17)) // OpenAI monochrome
+            ("Cx", (245, 245, 245)) // OpenAI monochrome
         } else if tool.contains("OpenCode") {
-            ("Op", (82, 82, 91), (255, 255, 255)) // OpenCode zinc
+            ("Op", (82, 82, 91)) // OpenCode zinc
         } else if tool.starts_with("Aider") {
-            ("Ai", (22, 163, 74), (255, 255, 255)) // Aider green
+            ("Ai", (22, 163, 74)) // Aider green
         } else {
             return Brand {
                 monogram: tool_initials(tool),
                 bg: (71, 85, 105),
-                fg: (255, 255, 255),
             };
         };
     Brand {
         monogram: monogram.to_string(),
         bg,
-        fg,
     }
 }
 

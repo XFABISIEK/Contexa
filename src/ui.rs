@@ -128,16 +128,13 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
             ))),
             MenuItem::Config(index) => match app.scan.configs.get(*index) {
                 Some(config) => {
-                    // Brand tile (vendor monogram on its brand colour) + tool
-                    // name; the file name goes on the second line, dimmed.
+                    // Minimal one-line entry: brand-coloured monogram text,
+                    // tool name, then the dimmed file name if it fits.
                     let brand = config.brand();
-                    let tile_bg = Color::Rgb(brand.bg.0, brand.bg.1, brand.bg.2);
-                    let tile_fg = Color::Rgb(brand.fg.0, brand.fg.1, brand.fg.2);
-                    let tile_mid = Span::styled(
-                        format!(" {} ", brand.monogram),
+                    let monogram = Span::styled(
+                        format!("{} ", brand.monogram),
                         Style::default()
-                            .bg(tile_bg)
-                            .fg(tile_fg)
+                            .fg(Color::Rgb(brand.bg.0, brand.bg.1, brand.bg.2))
                             .add_modifier(Modifier::BOLD),
                     );
                     let file_name = config
@@ -145,24 +142,16 @@ fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect) {
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    let scope = if config.local { "  (local)" } else { "" };
-                    ListItem::new(vec![
-                        Line::from(vec![
-                            Span::raw(" "),
-                            tile_mid,
-                            Span::raw(format!("  {}", config.tool)),
-                        ]),
-                        Line::from(Span::styled(
-                            format!(
-                                "      {}",
-                                truncate_end(
-                                    &format!("{file_name}{scope}"),
-                                    (area.width.saturating_sub(11)).max(8) as usize,
-                                )
-                            ),
-                            Style::default().fg(Color::DarkGray),
-                        )),
-                    ])
+                    let scope = if config.local { " (local)" } else { "" };
+                    let label = truncate_end(
+                        &format!("{} · {file_name}{scope}", config.tool),
+                        (area.width.saturating_sub(8)).max(8) as usize,
+                    );
+                    ListItem::new(Line::from(vec![
+                        Span::raw(" "),
+                        monogram,
+                        Span::raw(label),
+                    ]))
                 }
                 None => ListItem::new(""),
             },
@@ -215,116 +204,18 @@ fn draw_content(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
+
 fn draw_dashboard(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
-    let pal = app.theme.palette();
-    let s = app.lang.strings();
-    if area.height < 12 {
-        draw_text_pane(frame, area, " Dashboard ", &app.body, app.scroll, focused, pal);
-        return;
-    }
-    let vertical = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(6), Constraint::Min(0)])
-        .split(area);
-    let stats = app.dashboard_stats();
-    let cards = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(25),
-            Constraint::Percentage(25),
-            Constraint::Percentage(25),
-            Constraint::Percentage(25),
-        ])
-        .split(vertical[0]);
-    stat_card(
-        frame,
-        cards[0],
-        " CONFIGS ",
-        pal.accent_dashboard,
-        &stats.configs.to_string(),
-        &tpl(
-            s.dash_global_local,
-            &[
-                (stats.configs - stats.configs_local).to_string(),
-                stats.configs_local.to_string(),
-            ],
-        ),
-        pal,
-    );
-    stat_card(
-        frame,
-        cards[1],
-        " PROJECTS ",
-        pal.accent_projects,
-        &stats.projects.to_string(),
-        &format!("{} {}", stats.projects_rules, s.proj_rules.to_lowercase()),
-        pal,
-    );
-    stat_card(
-        frame,
-        cards[2],
-        " SKILLS ",
-        pal.accent_skills,
-        &stats.skills.to_string(),
-        &format!("{} {}", stats.skills_enabled, s.word_enabled),
-        pal,
-    );
-    stat_card(
-        frame,
-        cards[3],
-        " TOKENS ",
-        pal.accent_tokens,
-        &crate::scanner::format_count_short(stats.tokens_total.total()),
-        s.tokens_card_sub,
-        pal,
-    );
+    // Minimal dashboard: one text pane (the summary boxes were removed —
+    // the body text already carries the same numbers as sections).
     draw_text_pane(
         frame,
-        vertical[1],
+        area,
         " Dashboard ",
         &app.body,
         app.scroll,
         focused,
-        pal,
-    );
-}
-
-fn stat_card(
-    frame: &mut Frame,
-    area: Rect,
-    title: &str,
-    accent: Color,
-    value: &str,
-    sublabel: &str,
-    pal: ThemePalette,
-) {
-    let block = Block::default()
-        .title(title.to_string())
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(accent))
-        .title_style(
-            Style::default()
-                .fg(accent)
-                .add_modifier(Modifier::BOLD),
-        );
-    let lines = vec![
-        Line::raw(""),
-        Line::from(Span::styled(
-            value.to_string(),
-            Style::default().fg(accent).add_modifier(Modifier::BOLD),
-        ))
-        .alignment(Alignment::Center),
-        Line::from(Span::styled(
-            sublabel.to_string(),
-            Style::default().fg(pal.dim),
-        ))
-        .alignment(Alignment::Center),
-    ];
-    frame.render_widget(
-        Paragraph::new(lines)
-            .block(block)
-            .style(Style::default().bg(pal.card)),
-        area,
+        app.theme.palette(),
     );
 }
 
@@ -1823,10 +1714,6 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
         desc(&format!(" {}    ", s.footer_pane)),
         key("PgUp/PgDn"),
         desc(&format!(" {}    ", s.footer_scroll)),
-        key("g/G"),
-        desc(&format!(" {}    ", s.footer_topbottom)),
-        key("Space"),
-        desc(&format!(" {}    ", s.footer_onoff)),
         key("?"),
         desc(&format!(" {}", s.footer_help)),
     ];
@@ -2393,15 +2280,30 @@ mod tests {
             app.welcome_lang_index = Lang::En.index();
             app.welcome_theme_index = Theme::Midnight.index();
         }
+        /// Token usage now loads on a background thread; the screenshot
+        /// must show the data, not the "loading" placeholder, so wait for
+        /// the worker to finish before drawing.
+        fn wait_for_tokens(app: &mut App) {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            loop {
+                app.poll_tokens();
+                if app.token_usage.is_some() || std::time::Instant::now() > deadline {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
         fn setup_dashboard(app: &mut App) {
             setup_common(app);
             app.refresh_content();
+            wait_for_tokens(app);
         }
         fn setup_tokens(app: &mut App) {
             setup_common(app);
             app.jump_to_section(3);
             app.token_period = TokenPeriod::Month;
             app.refresh_content();
+            wait_for_tokens(app);
             app.settle_token_animation();
         }
         fn setup_projects(app: &mut App) {

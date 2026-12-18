@@ -20,7 +20,7 @@
 
 Contexa is a Rust TUI that brings everything you manage across AI tools into a single terminal window: **detected configs** (Claude Code, Codex, Gemini/Antigravity, Aider, OpenCode and more), **projects** with rules and context memory, **skills** you can preview, toggle and install from a built-in catalogue, **token usage** by day/week/month and by model/company, and **recent file changes** made by AI tools.
 
-Everything runs locally — no network calls (except the optional update check) and no telemetry. The event loop is fully event-driven (blocking `read()`, zero CPU at idle). The interface ships in **5 languages** (English, Polski, Español, Deutsch, Français) and **10 colour themes**.
+Everything runs locally — no network calls (except the optional update check) and no telemetry. The event loop is fully event-driven (blocking `read()`, zero CPU at idle). The interface ships in **5 languages** (English, Polski, Español, Deutsch, Français) and **13 colour themes**.
 
 **Highlights**
 
@@ -35,7 +35,7 @@ Contents: [Screenshots](#screenshots) · [Installation](#installation) · [Featu
 
 ## Screenshots
 
-| Dashboard & cards | Token usage: heatmap, periods, models |
+| Dashboard & summary | Token usage: heatmap, periods, models |
 |---|---|
 | <img src="assets/screenshots/dashboard.png" alt="Dashboard"> | <img src="assets/screenshots/tokens.png" alt="Token usage"> |
 
@@ -77,7 +77,7 @@ cargo build --release
 cargo test --release    # 91 unit/integration tests on Windows/macOS, 90 on Linux (+1 ignored screenshot generator)
 ```
 
-On first launch (no settings file yet) Contexa shows a **welcome screen**: interface language (English, Polski, Español, Deutsch, Français — English preselected) and colour theme (Midnight, Forest, Sunset, Mono, Tokyonight, Catppuccin, Dracula, Gruvbox, Nord, Solarized), each with colour swatches. The choice is saved to `<config_dir>/contexa/settings.json` (`%APPDATA%\contexa\settings.json` on Windows) and can be changed anytime in the **Settings** tab.
+On first launch (no settings file yet) Contexa shows a **welcome screen**: interface language (English, Polski, Español, Deutsch, Français — English preselected) and colour theme (Midnight, Forest, Sunset, Mono, Tokyonight, Catppuccin, Dracula, Gruvbox, Nord, Solarized, Rosé Pine, Kanagawa, Everforest), each with colour swatches. The choice is saved to `<config_dir>/contexa/settings.json` (`%APPDATA%\contexa\settings.json` on Windows) and can be changed anytime in the **Settings** tab.
 
 ## Features
 

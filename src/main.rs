@@ -60,6 +60,7 @@ fn run(terminal: &mut Terminal<CrosstermBackend<Stdout>>, app: &mut App) -> io::
     app.begin_update_check();
     loop {
         app.poll_update();
+        app.poll_tokens();
         terminal.draw(|frame| ui::draw(frame, app))?;
 
         // Fully event-driven: `read()` blocks until an event arrives, so an
@@ -67,7 +68,7 @@ fn run(terminal: &mut Terminal<CrosstermBackend<Stdout>>, app: &mut App) -> io::
         // The welcome screen animates (spinner/border), so it ticks on a
         // short poll; everywhere else the loop stays fully event-driven
         // and blocks in read() until a key arrives.
-        let needs_tick = app.show_welcome || app.token_animating();
+        let needs_tick = app.show_welcome || app.token_animating() || app.token_loading();
         let tick_ms = if app.token_animating() { 50 } else { 120 };
         let event = if needs_tick {
             if event::poll(std::time::Duration::from_millis(tick_ms)).unwrap_or(false) {
@@ -1051,7 +1052,8 @@ fn execute_cli(command: CliCommand) -> i32 {
             0
         }
         CliCommand::Status { json } => {
-            let app = App::new();
+            let mut app = App::new();
+            app.ensure_token_usage_blocking();
             let report = app.token_report().cloned();
             let token_total = report.as_ref().map(|r| r.total());
             let enabled = app.scan.skills.iter().filter(|s| s.enabled).count();
@@ -1097,7 +1099,7 @@ fn execute_cli(command: CliCommand) -> i32 {
         }
         CliCommand::Tokens { period, json } => {
             let mut app = App::new();
-            app.ensure_token_usage();
+            app.ensure_token_usage_blocking();
             app.token_period = period;
             let report = app.token_report().cloned().unwrap_or_default();
             let rows = app.token_rows();

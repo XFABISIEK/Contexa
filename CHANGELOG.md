@@ -3,6 +3,24 @@
 All notable changes to Contexa are documented here.
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+- Minimalist look: the Dashboard summary boxes are gone (the body text
+  already carries the numbers), sidebar configs are one-line entries
+  (brand-coloured monogram, tool name, dimmed file name truncated to the
+  pane), and the footer hint bar is shorter (the rest stays in `?`).
+- Token usage loads on a background thread instead of blocking the first
+  Dashboard/Tokens draw (the event loop ticks while it runs and installs
+  the report when ready); CLI commands load it synchronously.
+
+### Added
+- Three new themes: Rosé Pine, Kanagawa and Everforest (13 total).
+
+### Performance
+- File-tree `has_children` is computed from a parent-path set (built
+  once) instead of an O(n²) scan on every redraw/keypress.
+
 ## [0.2.3] - 2026-12-15
 
 ### Fixed
